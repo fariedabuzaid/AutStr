@@ -246,9 +246,9 @@ every step. Nothing reaches `dev` or `main` without the maintainer.
    the label `agent-ready`. Often this comes with comments that refine or narrow
    the proposal; they are passed on to the implementer. Without the label
    nothing is implemented.
-3. **Implementation.** An implementation agent, running in a sandbox without
-   write access to the repository, implements the proposal with tests and
-   pushes a branch. Its tests must compare against an independent reference —
+3. **Implementation.** An implementation agent implements the proposal with
+   tests. It runs in a sandbox and holds no write access to the repository; a
+   separate step without the agent pushes its work as a branch. Its tests must compare against an independent reference —
    a brute-force model, the defining laws, or known values from the
    literature — not only against the code's own output.
 4. **Review and merge.** The maintainer reviews the branch, with a Copilot
@@ -266,9 +266,9 @@ already covers.
 The process is not a guarantee of correctness, and v4.0.1 is the reason it
 asks for independent references. The word engine had answered some universally
 quantified questions wrongly since at least v2.0 — "there is a greatest
-element" came out true in (ℕ, <) — and neither the agents nor the existing tests
-had caught it. The implementation agent found it while adding the linear
-orders; the systematic quantifier soundness tests
+element" came out true in (ℕ, <) — and neither the interactive sessions nor
+the existing tests had caught it. The implementation agent found it while
+adding the linear orders; the systematic quantifier soundness tests
 (`tests/test_quantifier_soundness.py`) followed, and a test against an
 independent reference is now a hard acceptance criterion.
 
