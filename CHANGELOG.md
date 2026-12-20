@@ -11,6 +11,17 @@ algorithm engineering — see the [README](https://github.com/fariedabuzaid/AutS
 
 ## Unreleased
 
+**Finite-cofinite Boolean algebras.** New module `autstr.boolean_algebras`:
+`FiniteCofiniteAlgebra(k)` presents FC(ℕ)^k, the k-fold power of the algebra
+of finite and cofinite subsets of ℕ (the interval Boolean algebra of ω), on
+the word engine. A set is the word `c b_0 … b_n` (tail bit `c`, canonical last
+bit), so ∪, ∩, \, Δ, complement, ⊆, 0, 1 are pointwise synchronous automata;
+powers use `direct_product`. Elements are `FCSet` values; `finite`,
+`equivalent` and `has_at_least_classes` express "finitely many atoms below"
+and the 2^k classes modulo finite difference, which separates the powers.
+New presentation (Khoussainov–Nies–Rubin–Stephan 2007 cited, characterization
+not read). Tests check against a pointwise reference model.
+
 **Faster implicit tree evaluation.** `ImplicitTA.step` is now memoised in a
 bounded LRU cache (`memo_size` argument, module default
 `autstr.implicit.DEFAULT_TA_MEMO_SIZE = 4096` configurations per automaton;

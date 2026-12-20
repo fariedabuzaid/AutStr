@@ -26,6 +26,11 @@ SLOW = {
     "tests/test_chain_ring.py::TestSaturatedHolds::test_no_counterexample_among_free_bases",
     "tests/test_clique_width.py::TestQueries::test_two_colourability_is_decided_once_for_the_whole_class",
     "tests/test_tree_groups.py::TestCutRankTreeGroups::test_pauli_triangle_balanced",
+    "tests/test_boolean_algebras.py::test_operations_k2_against_model",
+    "tests/test_boolean_algebras.py::test_boolean_algebra_axioms",
+    "tests/test_boolean_algebras.py::test_atomic_with_infinitely_many_atoms",
+    "tests/test_boolean_algebras.py::test_four_classes_for_k2",
+    "tests/test_boolean_algebras.py::test_equivalence_classes_are_the_tail_vectors",
 }
 
 
