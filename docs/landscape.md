@@ -101,7 +101,7 @@ implemented from it.
 |---|---|---|---|---|
 | FO model checking, enumeration in length-lexicographic order | done | | `presentations`, `symbolic` | |
 | Infinity quantifier ∃^∞ | done | | `symbolic`, `utils.automata_tools` | Blumensath–Grädel 2000 |
-| Modulo-counting quantifiers ∃^(k mod m) | open | P1 | | Khoussainov–Rubin–Stephan 2004 |
+| Modulo-counting quantifiers ∃^(k mod m) | partial | P1 | `Formula.exmod` in `symbolic`, `utils.automata_tools.exmod_automaton`; word engine on single structures only, tree engine and classes missing | Khoussainov–Rubin–Stephan 2004; Kuske–Lohrey 2006; Klimmer–Kuske–Pfau (arXiv:2611.30944) |
 | Ramsey quantifiers (infinite cliques / homogeneous sets) | open | P2 | | Rubin 2008; Kuske–Lohrey 2010 *(check)* |
 | Counting: number of witnesses as a function, finiteness, growth of definable relations | open | P2 | | |
 | Uniformization / definable Skolem functions (least witness) as a public API | open | P2 | | |
