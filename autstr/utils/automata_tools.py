@@ -915,6 +915,157 @@ def k_longer_automaton(k: int, r: int, base_alphabet: Set[int], padding_symbol: 
     )
 
 
+def exmod_automaton(dfa: SparseDFA, position: int, r: int, m: int,
+                    padding_symbol: int = -1) -> SparseDFA:
+    """The automaton for :math:`\\exists^{(r,m)} y.\\varphi`: the tuples of the
+    other tapes whose set of witnesses on tape `position` is finite and has
+    size congruent to `r` modulo `m`.
+
+    Semantics of the quantifier: Khoussainov, Rubin, Stephan, *Definability and
+    regularity in automatic structures* (STACS 2004); Kuske, Lohrey, *First-order
+    and counting theories of omega-automatic structures* (FoSSaCS 2006);
+    Klimmer, Kuske, Pfau, arXiv:2611.30944, Section 5. The construction below
+    is this library's own counting subset construction (the cited papers do not
+    spell it out for finite words); the brute-force tests validate it.
+
+    The witnesses are counted as words, so the presentation must be injective
+    (one word per element), which is the case for every presentation here.
+
+    **Construction.** Read the remaining tapes column by column. A state is
+    the set of pairs ``(q, flag)`` -- an automaton state reachable by some
+    prefix of the witness, ``flag`` telling whether the witness has already
+    ended (padded) -- together with, per pair, the number of distinct witness
+    prefixes reaching it modulo `m`. Because `dfa` is deterministic, distinct
+    prefixes are distinct runs. After the last column a witness that has not
+    ended may still continue: ``t(q)`` is the number of continuations (words
+    over the witness tape with the other tapes padded) that end in a state
+    from which padding reaches acceptance; ``t(q)`` is infinite iff such a
+    state is reachable from ``q`` through a cycle, and then the witness set is
+    infinite. Accept iff no reached pair has infinite ``t`` and
+    ``sum(count * t) = r (mod m)``.
+
+    :param dfa: relation automaton (padded or unpadded), all tapes in the
+        universe.
+    :param position: the tape of the counted variable.
+    :param r: the residue; reduced modulo `m`.
+    :param m: the modulus, at least 1.
+    :param padding_symbol: the padding symbol, ``-1`` for the smallest one.
+    :return: a padded automaton of arity ``dfa.symbol_arity - 1``; for arity
+        one the all/none marker of a sentence.
+    """
+    if m < 1:
+        raise ValueError(f"the modulus must be at least 1, got {m}")
+    r %= m
+    arity = dfa.symbol_arity
+    if not 0 <= position < arity:
+        raise ValueError(f"no tape {position} in an automaton of arity {arity}")
+    alphabet = dfa.base_alphabet
+    if padding_symbol == -1:
+        padding_symbol = sorted(alphabet)[0]
+    letters = [a for a in sorted(alphabet) if a != padding_symbol]
+    frozen = frozenset(alphabet)
+    n = dfa.num_states
+    table = dfa.dense_next()
+
+    def enc(column, y):
+        full = list(column)
+        full.insert(position, y)
+        return encode_symbol(tuple(full), frozen)
+
+    # states from which some word reaches acceptance
+    coreach = np.asarray(dfa.is_accepting, dtype=bool).copy()
+    changed = True
+    while changed:
+        grown = coreach.copy()
+        for q in range(n):
+            if not grown[q] and coreach[table[q]].any():
+                grown[q] = True
+        changed = bool((grown != coreach).any())
+        coreach = grown
+
+    # F': padding from the state reaches acceptance
+    pad_enc = encode_symbol((padding_symbol,) * arity, frozen)
+    pad_next = table[:, pad_enc]
+    in_f = np.asarray(dfa.is_accepting, dtype=bool).copy()
+    steps = 1
+    while steps < n:
+        in_f |= in_f[pad_next]
+        pad_next = pad_next[pad_next]
+        steps *= 2
+
+    # t(q): continuations over the witness tape, other tapes padded
+    pad_column = (padding_symbol,) * (arity - 1)
+    tail = [[int(table[q, enc(pad_column, b)]) for b in letters]
+            for q in range(n)]
+    good = in_f.copy()                      # tail-reachable F' states
+    changed = True
+    while changed:
+        changed = False
+        for q in range(n):
+            if not good[q] and any(good[t] for t in tail[q]):
+                good[q] = changed = True
+    t_mod = {}                              # q -> t(q) mod m, absent = infinite
+    pending = [q for q in range(n) if good[q]]
+    for q in range(n):
+        if not good[q]:
+            t_mod[q] = 0
+    progress = True
+    while progress:
+        progress = False
+        for q in list(pending):
+            successors = [t for t in tail[q] if good[t]]
+            if all(t in t_mod for t in successors):
+                t_mod[q] = (int(in_f[q]) + sum(t_mod[t] for t in successors)) % m
+                pending.remove(q)
+                progress = True
+
+    def accepts(state) -> bool:
+        total = 0
+        for (q, flag), count in state:
+            if flag:
+                total += count * int(in_f[q])
+            elif q in t_mod:
+                total += count * t_mod[q]
+            else:
+                return False                # infinitely many witnesses
+        return total % m == r
+
+    start = (((dfa.start_state, 0), 1 % m),) if coreach[dfa.start_state] else ()
+    states = {start: 0}
+    queue = [start]
+    transitions = {}
+    columns = [c for c in it.product(sorted(alphabet), repeat=arity - 1)
+               if any(a != padding_symbol for a in c)]
+    while queue:
+        state = queue.pop()
+        row = transitions.setdefault(states[state], {})
+        for column in columns:
+            step = {}
+            for (q, flag), count in state:
+                ends = [(padding_symbol, 1)]
+                if not flag:
+                    ends += [(b, 0) for b in letters]
+                for y, new_flag in ends:
+                    target = int(table[q, enc(column, y)])
+                    if coreach[target]:
+                        key = (target, new_flag)
+                        step[key] = (step.get(key, 0) + count) % m
+            successor = tuple(sorted(step.items()))
+            if successor not in states:
+                states[successor] = len(states)
+                queue.append(successor)
+                transitions.setdefault(states[successor], {})
+            row[column] = states[successor]
+
+    final = {i for state, i in states.items() if accepts(state)}
+    if arity == 1:
+        return (one if 0 in final else zero)(base_alphabet=set(alphabet))
+    result = partial_dfa(set(alphabet), arity - 1,
+                         {i: transitions[i] for i in range(len(states))},
+                         initial=0, final=final)
+    return pad(result, padding_symbol).minimize()
+
+
 def zero(symbol_arity: int = 1, base_alphabet: Optional[Set[int]] = None) -> SparseDFA:
     """Automaton that rejects all inputs."""
     base_alphabet = base_alphabet or {0}

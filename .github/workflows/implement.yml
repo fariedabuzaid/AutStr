@@ -156,6 +156,11 @@ jobs:
                why none apply), Word/tree parity (ported to the other engine, or why not),
                Deviations from the proposal, Open questions for the maintainer.
 
+            Tools: read files with Read, Glob and Grep, not with cat/head/grep in Bash.
+            Bash runs only the allowed commands (pytest, python, git status/diff/log, ls,
+            timeout), one command per call, without `;`, `&&` or pipes; anything else is
+            denied. If a call is denied, use another way instead of giving up.
+
             Finish with a short summary of what you did.
 
       - name: Package the result

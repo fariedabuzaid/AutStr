@@ -11,12 +11,22 @@ algorithm engineering — see the [README](https://github.com/fariedabuzaid/AutS
 
 ## Unreleased
 
+### Added
+
+- **Modulo-counting quantifier ∃^(r,m)** on the word engine:
+  `Formula.exmod(variable, r, m)` holds of the tuples for which the witnesses
+  of `variable` form a finite set of size ≡ r (mod m); infinite witness sets
+  never satisfy it, and `exmod(v, 0, 1)` is "finitely many". Built by a
+  counting subset construction (`autstr.utils.automata_tools.exmod_automaton`).
+  Tree engine and uniformly automatic classes raise `NotImplementedError`.
+  (Khoussainov–Rubin–Stephan 2004; Kuske–Lohrey 2006.)
+
 ### Changed
 
 - `docs/landscape.md`: §9 no longer lists the nonexistent `merge_letters` as a P1
   transfer (now a `research` audit entry); the static-invariant/register-normalization
   row is marked *(check)*/`research`; the ∃^∞ row cites Klimmer–Kuske–Pfau
-  (arXiv:2611.30944); the modulo-counting row is `proposed` (#50) with fuller references.
+  (arXiv:2611.30944); the modulo-counting row has fuller references.
 
 ---
 

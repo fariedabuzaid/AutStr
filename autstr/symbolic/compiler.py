@@ -99,7 +99,7 @@ def _collect_variables(formula: E.Formula) -> Tuple[set, set]:
         if isinstance(node, E._Quantifier):
             bound.update(node.bound)
             walk(node.body)
-        elif isinstance(node, E.ExInf):
+        elif isinstance(node, (E.ExInf, E.ExMod)):
             bound.add(node.variable)
             walk(node.body)
         elif isinstance(node, E.Not):
@@ -173,6 +173,8 @@ class Compiler:
             return inner
         if isinstance(node, E.ExInf):
             return self._formula(self.ctx._expand_exinf(node))
+        if isinstance(node, E.ExMod):
+            return self._formula(self.ctx._expand_exmod(node))
         raise CompileError(f"cannot compile {type(node).__name__}")
 
     # -- atoms with terms ---------------------------------------------

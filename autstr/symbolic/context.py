@@ -245,6 +245,30 @@ class SymbolicContext:
             label='exinf witness')
         return E.Exists(self, [node.variable], body_atom & witness_atom)
 
+    def _expand_exmod(self, node: E.ExMod) -> E.Formula:
+        """Replace :math:`\\exists^{(r,m)} x.\\varphi` by the automaton the
+        backend builds from the body's compiled automaton: the counting
+        quantifier is not first-order, so the body is materialized first."""
+        body = node.body
+        if node.variable not in body.variables():
+            raise SymbolicSymbolError(
+                f"exmod variable {node.variable!r} is not free in the body")
+        compiled = self.evaluate(body)
+        position = compiled.variables.index(node.variable)
+        dfa = self.backend.exmod_automaton(compiled.dfa, position,
+                                           node.r, node.m)
+        others = [v for v in compiled.variables if v != node.variable]
+        if not others:
+            # A sentence: the automaton is the all/none marker, which cannot
+            # be applied to zero arguments. Quantify the (already registered)
+            # bound variable over it instead -- true iff the marker is
+            # non-empty.
+            marker = E.DfaAtom(self, dfa, [self.var(node.variable)],
+                               label=f'exmod({node.r},{node.m})', prepared=True)
+            return E.Exists(self, [node.variable], marker)
+        return E.DfaAtom(self, dfa, [self.var(v) for v in others],
+                         label=f'exmod({node.r},{node.m})', prepared=True)
+
     # ------------------------------------------------------------------
     # evaluation
     # ------------------------------------------------------------------

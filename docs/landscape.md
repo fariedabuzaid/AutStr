@@ -101,7 +101,7 @@ implemented from it.
 |---|---|---|---|---|
 | FO model checking, enumeration in length-lexicographic order | done | | `presentations`, `symbolic` | |
 | Infinity quantifier ∃^∞ | done | | `symbolic`, `utils.automata_tools` | Blumensath–Grädel 2000; Klimmer–Kuske–Pfau, arXiv:2611.30944 (∃^∞ on a synchronous automaton costs no more than ∃; (n−1)-EXPSPACE-complete for Σn[∃,∃^∞], Thm 4.1) |
-| Modulo-counting quantifiers ∃^(k mod m) | proposed | P1 | #50 | Khoussainov–Rubin–Stephan 2004; Kuske–Lohrey 2006 (injective presentations; finite-word ones can be assumed injective); hardness: Klimmer–Kuske–Pfau, Thm 5.1 |
+| Modulo-counting quantifiers ∃^(k mod m) | partial | P1 | `Formula.exmod` in `symbolic`, `utils.automata_tools.exmod_automaton`; word engine on single structures only, tree engine and classes missing | Khoussainov–Rubin–Stephan 2004; Kuske–Lohrey 2006 (injective presentations; finite-word ones can be assumed injective); hardness: Klimmer–Kuske–Pfau, arXiv:2611.30944, Thm 5.1 |
 | Ramsey quantifiers (infinite cliques / homogeneous sets) | open | P2 | | Rubin 2008; Kuske–Lohrey 2010 *(check)* |
 | Counting: number of witnesses as a function, finiteness, growth of definable relations | open | P2 | | |
 | Uniformization / definable Skolem functions (least witness) as a public API | open | P2 | | |
