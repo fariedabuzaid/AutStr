@@ -3,12 +3,14 @@
 # - A merged PR `release/vX.Y.Z` -> dev opens the PR dev -> main.
 #   Its head is the dev merge commit, on which the required checks already ran
 #   (run_tests and run_docs run on pushes to dev). A PR opened with the Actions
-#   token starts no workflows itself, so it relies on those checks.
+#   token does get its pull_request runs, but they wait until the maintainer
+#   approves them ("Approve workflows to run" on the PR).
 # - A merged PR "Release vX.Y.Z" dev -> main creates a *draft* GitHub release for
 #   the tag vX.Y.Z on the merge commit, with the changelog section as notes.
 #   Publishing the draft is left to the maintainer: it uploads to PyPI
-#   (publish.yaml), lets Zenodo archive the release and posts the announcement
-#   (announce.yml). A draft starts none of these.
+#   (publish.yaml, after the maintainer approves the `pypi` environment), lets
+#   Zenodo archive the release and, once the upload succeeded, posts the
+#   announcement (announce.yml). A draft starts none of these.
 name: Release
 
 on:
@@ -50,7 +52,7 @@ jobs:
           {
             echo "Merging this PR creates the **draft** release v$version on \`main\`. Publishing the draft uploads to PyPI, archives the release on Zenodo and posts the announcement."
             echo
-            echo "The required checks are those of the \`dev\` commit $MERGE_SHA (this PR was opened by Actions and starts no workflows itself)."
+            echo "This PR was opened by Actions: approve its waiting workflow runs (\"Approve workflows to run\" on the PR) so that the required checks report. Its head is the \`dev\` commit $MERGE_SHA."
             echo
             echo "---"
             echo
