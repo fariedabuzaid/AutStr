@@ -9,6 +9,17 @@ algorithm engineering — see the [README](https://github.com/fariedabuzaid/AutS
 
 ---
 
+## Unreleased
+
+### Changed
+
+- `docs/landscape.md`: §9 no longer lists the nonexistent `merge_letters` as a P1
+  transfer (now a `research` audit entry); the static-invariant/register-normalization
+  row is marked *(check)*/`research`; the ∃^∞ row cites Klimmer–Kuske–Pfau
+  (arXiv:2611.30944); the modulo-counting row is `proposed` (#50) with fuller references.
+
+---
+
 ## v4.0.0 — August 2026
 
 **The symbolic release.** Queries stop being strings, structures start
