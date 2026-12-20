@@ -145,6 +145,7 @@ batch:
 | `autstr.arithmetic`, `autstr.tree_arithmetic`, `autstr.powerset` | Presburger and Büchi arithmetic (ℤ and ℕ, +, <, \|₂), Skolem arithmetic (ℕ, ·) on the tree engine, the MSO0 finite-powerset structure |
 | `autstr.algebra`, `autstr.tree_algebra` | the localizations **ℤ[1/p]**, finite **Boolean algebras**, and the countable **atomless Boolean algebra** |
 | `autstr.infinite_graphs`, `autstr.ordinals`, `autstr.turing` | the **integer grid** ℤⁿ, the **regular tree** T_k, the **ordinals** below ω^ω and — on the tree engine — below ω^(ω^ω), **Turing-machine configuration graphs** |
+| `autstr.orders` | automatic **linear orders**: (ℚ, <), ω* and ζ, with first-order checks for totality, density and endpoints |
 | `autstr.collapsible`, `autstr.collapsible_reach` | **level 2 collapsible pushdown graphs** — tree-automatic by Kartzow's encoding, and the one automatic route to them, since their MSO theory is undecidable. **Reachability** is a relation of the graph, so first-order formulas may ask about runs of any length — the question a Turing machine's configuration graph cannot answer |
 
 **Classes** — one automaton for a whole family, indexed by advice:
@@ -155,10 +156,13 @@ batch:
 | `autstr.groups`, `autstr.tree_groups` | finite **abelian** groups, **index-≤2 cyclic** groups (dihedral, quaternion, semidihedral, modular), **extraspecial** p-groups, class-2 groups of bounded **rank-width** (over F_p or ℤ/pᵈ) | group multiplication `M` |
 | `autstr.cocycle_groups` | **distributed-center** class-2 groups of bounded rank-width | multiplication `M` |
 
-Four capabilities cut across all of these:
+Cross-cutting capabilities:
 
 - **Composition** (`autstr.composition`) — disjoint union and direct products of
   structures, and union and finite-product closure of classes.
+- **Word-to-tree transfer** (`autstr.transfer`) — `to_tree_presentation` turns any
+  word presentation into an isomorphic tree presentation, so it can be queried
+  on the tree engine and combined with tree-only structures.
 - **First-order interpretations** (`autstr.interpretations`) — automatic
   structures are closed under FO-interpretations, and `interpret` *computes* the
   interpreted presentation: a domain formula, a formula per relation, elements as
@@ -173,6 +177,9 @@ Four capabilities cut across all of these:
 - **Trees** (`autstr.tree_uniform`, `autstr.sparse_tree_automata`) — the same
   programme over finite trees read by bottom-up tree automata, the step from
   Büchi's theorem to Rabin's.
+- **Counting quantifiers** — beyond `exists`, `all` and `exinf` ("infinitely
+  many"), `Formula.exmod(v, r, m)` says that the witnesses of `v` are finitely
+  many and their number is ≡ r (mod m) (word engine, single structures).
 
 The executable notebooks in [`notebooks/`](notebooks/) work through all of it,
 one per area — arithmetic & algebra, infinite structures, graphs, groups,
@@ -213,17 +220,76 @@ mathematical direction and review kept firmly human.
 - **v1.0 (2022) — human.** The original library and arithmetic front end.
 - **v1.x (2025) — DeepSeek.** A vibe-coding session, with extensive human
   testing and supervision.
-- **v2.0–v3.1 (2026) — Claude.** The automata core rewritten as batched,
-  sparsity-aware NumPy (10²–10³× faster); the uniformly-automatic layer; the
-  step from strings to trees; MTBDD transitions; the rank-width families.
-- **v4.0 (2026) — Claude.** This release.
+- **v2.0–v4.0 (2026) — Claude, interactive.** The author worked with the model
+  in conversation, step by step. v2.0–v3.1: the automata core rewritten as
+  batched, sparsity-aware NumPy (10²–10³× faster), the uniformly-automatic
+  layer, the step from strings to trees, MTBDD transitions, the rank-width
+  families. v4.0: the symbolic layer, interpretations, infinite graphs,
+  collapsible pushdown graphs.
+- **From v4.1 (2026) — factory mode.** A semi-automatic process in which agents
+  propose and implement, and a human approves every step (below).
 
 Several of the constructions realized here were sketched by the author a decade
 earlier and had never been implemented; some went from a whiteboard description
-to running, tested code within hours. The code is the model's; the theory, the
-choices, and the verification protocol are human.
+to running, tested code within hours. In the interactive phase the code is the
+model's; the theory, the choices, and the verification protocol are human.
 
-### What is new in v4.0
+### Factory mode
+
+From v4.1 the project runs as a pipeline of agents with a human decision at
+every step. Nothing reaches `dev` or `main` without the maintainer.
+
+1. **Scout.** Once a month an agent surveys the literature, the coverage map
+   [`docs/landscape.md`](docs/landscape.md) and the code, and files a few
+   proposal issues, the most valuable first.
+2. **Approval.** The maintainer reads the proposals and approves one by adding
+   the label `agent-ready`. Often this comes with comments that refine or narrow
+   the proposal; they are passed on to the implementer. Without the label
+   nothing is implemented.
+3. **Implementation.** An implementation agent, running in a sandbox without
+   write access to the repository, implements the proposal with tests and
+   pushes a branch. Its tests must compare against an independent reference —
+   a brute-force model, the defining laws, or known values from the
+   literature — not only against the code's own output.
+4. **Review and merge.** The maintainer reviews the branch, with a Copilot
+   review as a second opinion, and merges it. CI gates every merge. The agent
+   cannot merge.
+5. **Release.** A release agent drafts the changelog, checks README and
+   documentation and writes the announcement. The maintainer reviews that,
+   merges it and publishes the release.
+
+Two documents steer the agents: [`MISSION.md`](MISSION.md) says what the
+library takes in, what is out of scope and what a change must show, and
+[`docs/landscape.md`](docs/landscape.md) maps the field and marks what AutStr
+already covers.
+
+The process is not a guarantee of correctness, and v4.0.1 is the reason it
+asks for independent references. The word engine had answered some universally
+quantified questions wrongly since at least v2.0 — "there is a greatest
+element" came out true in (ℕ, <) — and neither the agents nor the existing tests
+had caught it. The implementation agent found it while adding the linear
+orders; the systematic quantifier soundness tests
+(`tests/test_quantifier_soundness.py`) followed, and a test against an
+independent reference is now a hard acceptance criterion.
+
+### What is new in v4.1
+
+- **Word-to-tree transfer.** `autstr.transfer.to_tree_presentation` turns any
+  word presentation into an isomorphic tree presentation, so arithmetics, MSO0
+  or groups can be queried on the tree engine and combined with tree-only
+  structures.
+- **Automatic linear orders** in `autstr.orders`: (ℚ, <), ω* and ζ.
+- **A modulo-counting quantifier**, `Formula.exmod(v, r, m)`, on the word engine.
+- **Faster `check`** on sentences that start with a block of ∃ (or ∀)
+  quantifiers: one emptiness test instead of one determinization per quantifier.
+- Two fixes: formulas over relations that are still deferred now work in
+  updates, and tuple letters are no longer mistaken for several tapes.
+
+Version 4.0.1 fixed wrong answers for a universal quantifier nested under
+another variable; if you are on an older release, upgrade.
+
+<details>
+<summary>What was new in v4.0</summary>
 
 - **A symbolic first-order layer.** Write `(x + y).eq(z) & z.lt(100)` instead of
   a formula string, over any structure or class, on either engine. Every
@@ -245,6 +311,8 @@ choices, and the verification protocol are human.
 - `autstr.buildin` is gone: every structure the library ships is built in, so
   its contents moved to modules named for their subject. See the changelog for
   the upgrade path.
+
+</details>
 
 📜 **[Full changelog](CHANGELOG.md)** — every release, in detail.
 
