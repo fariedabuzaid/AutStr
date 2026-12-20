@@ -9,7 +9,7 @@ from __future__ import annotations
 
 from typing import Dict, List, Optional, Sequence
 
-from autstr.utils.automata_tools import k_longer_automaton
+from autstr.utils.automata_tools import exmod_automaton, k_longer_automaton
 from autstr.sparse_tree_automata import Tree, convolve_trees, tree_to_arrays
 from autstr.utils.tree_automata_tools import (
     canonical as tree_canonical, iterate_trees, k_deeper_automaton,
@@ -45,6 +45,10 @@ class Backend:
 
     def longer_witness_automaton(self, k: int, references: int):
         raise NotImplementedError
+
+    def exmod_automaton(self, dfa, position: int, r: int, m: int):
+        raise NotImplementedError(
+            "exmod is implemented on the word engine only")
 
     def accepts(self, dfa, values: Sequence, codec) -> bool:
         raise NotImplementedError
@@ -121,6 +125,13 @@ class StructureBackend(Backend):
     def longer_witness_automaton(self, k, references):
         return k_longer_automaton(k, references, self.presentation.sigma,
                                   self.presentation.padding_symbol)
+
+    def exmod_automaton(self, dfa, position, r, m):
+        # A tuple outside the universe has no witnesses, hence "finitely many,
+        # zero mod m": restrict the remaining tapes to the universe.
+        counted = exmod_automaton(dfa, position, r, m,
+                                  self.presentation.padding_symbol)
+        return self.presentation._prepare_automaton(counted)
 
     def accepts(self, dfa, values, codec):
         if codec is None:

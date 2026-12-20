@@ -307,6 +307,21 @@ class Formula(Node):
             raise ValueError("exinf quantifies a single variable")
         return ExInf(self.ctx, names[0], self)
 
+    def exmod(self, variable, r: int, m: int) -> 'Formula':
+        """:math:`\\exists^{(r,m)}` -- the tuples for which the witnesses of
+        ``variable`` form a *finite* set whose size is congruent to ``r``
+        modulo ``m`` (Khoussainov, Rubin, Stephan 2004). ``r`` is reduced
+        modulo ``m``; ``exmod(v, 0, 1)`` says "finitely many witnesses".
+        Word-automatic structures only."""
+        names = _names(variable)
+        if len(names) != 1:
+            raise ValueError("exmod quantifies a single variable")
+        if isinstance(m, bool) or not isinstance(m, int) or m < 1:
+            raise ValueError(f"the modulus must be a positive integer, got {m!r}")
+        if isinstance(r, bool) or not isinstance(r, int):
+            raise ValueError(f"the residue must be an integer, got {r!r}")
+        return ExMod(self.ctx, names[0], r % m, m, self)
+
     def substitute(self, **replacements) -> 'Formula':
         """Replace free variables, avoiding capture by bound variables."""
         return self._substitute(
@@ -514,6 +529,33 @@ class ExInf(Formula):
         return f"exists-inf {self.variable}. {self.body}"
 
 
+class ExMod(Formula):
+    """:math:`\\exists^{(r,m)} x. \\varphi` -- finitely many witnesses, their
+    number congruent to ``r`` modulo ``m``."""
+
+    __slots__ = ('variable', 'r', 'm', 'body')
+
+    def __init__(self, ctx, variable: str, r: int, m: int, body: Formula):
+        super().__init__(ctx, (variable, r, m, body))
+        object.__setattr__(self, 'variable', variable)
+        object.__setattr__(self, 'r', r)
+        object.__setattr__(self, 'm', m)
+        object.__setattr__(self, 'body', body)
+
+    def variables(self):
+        return sorted(set(self.body.variables()) - {self.variable})
+
+    def _substitute(self, mapping):
+        inner = {k: v for k, v in mapping.items() if k != self.variable}
+        if not inner:
+            return self
+        return ExMod(self.ctx, self.variable, self.r, self.m,
+                     self.body._substitute(inner))
+
+    def __str__(self):
+        return f"exists-mod({self.r},{self.m}) {self.variable}. {self.body}"
+
+
 # ======================================================================
 # helpers
 # ======================================================================
@@ -523,7 +565,7 @@ def all_names(node) -> set:
     names = set(node.variables())
     if isinstance(node, _Quantifier):
         names |= set(node.bound) | all_names(node.body)
-    elif isinstance(node, ExInf):
+    elif isinstance(node, (ExInf, ExMod)):
         names |= {node.variable} | all_names(node.body)
     elif isinstance(node, Not):
         names |= all_names(node.body)

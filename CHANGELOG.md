@@ -9,6 +9,20 @@ algorithm engineering — see the [README](https://github.com/fariedabuzaid/AutS
 
 ---
 
+## Unreleased
+
+### Added
+
+- **Modulo-counting quantifier ∃^(r,m)** on the word engine:
+  `Formula.exmod(variable, r, m)` holds of the tuples for which the witnesses
+  of `variable` form a finite set of size ≡ r (mod m); infinite witness sets
+  never satisfy it, and `exmod(v, 0, 1)` is "finitely many". Built by a
+  counting subset construction (`autstr.utils.automata_tools.exmod_automaton`).
+  Tree engine and uniformly automatic classes raise `NotImplementedError`.
+  (Khoussainov–Rubin–Stephan 2004; Kuske–Lohrey 2006.)
+
+---
+
 ## v4.0.0 — August 2026
 
 **The symbolic release.** Queries stop being strings, structures start
