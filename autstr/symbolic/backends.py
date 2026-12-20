@@ -40,6 +40,12 @@ class Backend:
         """Answer a query. Returns ``(dfa, tape names)``."""
         raise NotImplementedError
 
+    def check(self, expression, updates: Dict, prepared: Dict) -> bool:
+        """Whether the query is satisfiable (free variables existential).
+        Backends override this to skip building the full result automaton."""
+        dfa, _ = self.evaluate(expression, updates, prepared)
+        return not dfa.is_empty()
+
     def constant_automaton(self, word: Sequence):
         raise NotImplementedError
 
@@ -117,6 +123,13 @@ class StructureBackend(Backend):
             updates=dict(updates) if updates else None,
             prepared_updates=dict(prepared) if prepared else None)
         return dfa, get_free_elementary_vars(expression)
+
+    def check(self, expression, updates, prepared):
+        # Leading quantifier blocks collapse into one emptiness test.
+        return self.presentation.check_updated(
+            expression,
+            updates=dict(updates) if updates else None,
+            prepared_updates=dict(prepared) if prepared else None)
 
     def constant_automaton(self, word):
         return word_automaton(word, self.presentation.sigma,
@@ -212,6 +225,12 @@ class TreeStructureBackend(Backend):
         sta = self.presentation.evaluate(
             expression, updates=combined or None)
         return sta, get_free_elementary_vars(expression)
+
+    def check(self, expression, updates, prepared):
+        combined = dict(updates or {})
+        combined.update(prepared or {})
+        return self.presentation.check_updated(expression,
+                                               updates=combined or None)
 
     def constant_automaton(self, tree):
         return tree_automaton(tree, self.presentation.base_alphabet)
