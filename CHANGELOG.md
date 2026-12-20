@@ -13,6 +13,19 @@ algorithm engineering — see the [README](https://github.com/fariedabuzaid/AutS
 
 ### Added
 
+- **Word-to-tree transfer — `autstr.transfer`**: `to_tree_presentation(p)`
+  turns any `AutomaticPresentation` into an isomorphic
+  `TreeAutomaticPresentation`, so word presentations (arithmetics, MSO0,
+  groups, ...) can be queried on the tree engine and combined with tree-only
+  structures. A word is the left-spine chain below a fresh *marker* root, so
+  the empty word (the empty set of MSO0, ...) is the single marker node and
+  the transfer is total; each automaton is reversal-determinized
+  (`from_string_dfa`), the marker costing one state. `MarkedChainCodec` and
+  `TransferredPresentation.default_signature()` carry element codecs over.
+  `fresh_marker` picks a marker that sorts after the padding symbol, because
+  `SparseTreeAutomaton.accepts` pads with the alphabet's first letter.
+  (Blumensath–Grädel 2000.)
+
 - **Automatic linear orders — `autstr.orders`**: `RationalOrder` ((ℚ, <) on the
   words `{0,1}*·1` with the lexicographic order, a proper prefix being smaller;
   codec to dyadic `Fraction`s), `OmegaStar` (ω*) and `Zeta` (ζ), with FO checks
@@ -27,6 +40,12 @@ algorithm engineering — see the [README](https://github.com/fariedabuzaid/AutS
   (Khoussainov–Rubin–Stephan 2004; Kuske–Lohrey 2006.)
 
 ### Changed
+
+- `from_string_dfa` works on the transition diagrams instead of a dense
+  next-state table, takes optional `marker` and `alphabet` arguments, and
+  interns only completed pre-images as states; `string_chain` takes a
+  `marker`, and `string_chain_word` inverts it. Results without a marker are
+  unchanged. Letters that are themselves tuples remain unsupported (#65).
 
 - **Faster `check` on sentences with a leading quantifier block.** On both
   engines, `AutomaticPresentation.check`, `TreeAutomaticPresentation.check`
