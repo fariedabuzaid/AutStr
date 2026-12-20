@@ -897,7 +897,7 @@ def from_string_dfa(dfa, marker=None, alphabet=None) -> SparseTreeAutomaton:
     :param alphabet: the base alphabet of the result (marker excluded), if it
         is wider than the DFA's, so that several automata share one alphabet.
     :return: a `SparseTreeAutomaton` whose symbol arity is the DFA's. Letters
-        that are themselves tuples are not supported (issue #65).
+        may be tuples (product alphabets).
     """
     n = dfa.num_states
     arity = dfa.symbol_arity

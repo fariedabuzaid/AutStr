@@ -48,7 +48,7 @@ implemented from it.
 | Ordinals below ω^(ω^ω) | done | | `ordinals.TreeOrdinal` | Delhommé 2004 |
 | Countable atomless Boolean algebra | done | | `tree_algebra` | |
 | Level-2 collapsible pushdown graphs, reachability | done | | `collapsible`, `collapsible_reach` | Kartzow 2010 |
-| Every word-automatic structure as a tree-automatic one (engine transfer) | done | | `transfer.to_tree_presentation` (marker-rooted chain trees, so ε is kept; reversal-determinization per automaton) | Blumensath–Grädel 2000 |
+| Every word-automatic structure as a tree-automatic one (engine transfer) | done | | `transfer.to_tree_presentation` (marker-rooted chain trees, so ε is kept; reversal-determinization per automaton; also over product alphabets) | Blumensath–Grädel 2000 |
 | Tree-automatic linear orders and their ranks | open | P2 | | Jain–Khoussainov–Schlicht–Stephan 2016 *(check)* |
 | Tree-automatic Boolean algebras beyond the atomless one | open | P2 | | Bárány / Huschenbett *(check)* |
 | Tree-automatic presentations of free and free abelian monoids/groups | research | P2 | which are tree-automatic as algebraic structures | *(check)* |

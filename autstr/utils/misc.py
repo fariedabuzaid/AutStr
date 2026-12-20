@@ -74,6 +74,37 @@ def get_unique_id(current_id: List[str], n: int = 1) -> Union[str, List[str]]:
 
 
 # ====== Symbol Encoding/Decoding ======
+
+class Convolution(tuple):
+    """One position of a convolution: the letters of the tapes read together.
+
+    A tuple *subclass*, so it compares and hashes like the tuple. It exists to
+    tell a convolution apart from a letter that is itself a tuple, which is
+    what every presentation over a product alphabet has (`interpret` with
+    ``dimension`` > 1, `IntegerGrid`): ``Convolution((('0', '1'),))`` is one
+    tape reading the letter ``('0', '1')``, while a bare ``('0', '1')`` is
+    read as two tapes (issue #65).
+    """
+    __slots__ = ()
+
+
+def symbol_components(label, arity: int, base_alphabet) -> Tuple:
+    """The per-tape letters of an automaton input symbol.
+
+    A `Convolution` is always split. Otherwise the arity decides: a symbol of
+    an automaton with several tapes is a tuple of ``arity`` letters, and a
+    symbol of a single-tape automaton is one letter -- even a tuple one. A
+    bare 1-tuple that is not a letter of the alphabet is still read as the
+    convolution of one tape, which is how hand-built inputs spell it.
+    """
+    if isinstance(label, Convolution):
+        return tuple(label)
+    if arity != 1:
+        return tuple(label)
+    if isinstance(label, tuple) and len(label) == 1 and label not in base_alphabet:
+        return label
+    return (label,)
+
 def encode_symbol(tuple_symbol: Tuple[int], base_alphabet: FrozenSet[int]) -> int:
     """Encode a symbol tuple into a single integer."""
     if not tuple_symbol:

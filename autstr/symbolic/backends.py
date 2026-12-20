@@ -19,7 +19,7 @@ from autstr.utils.automata_tools import (
     canonical, iterate_language, word_automaton,
 )
 from autstr.utils.logic import get_free_elementary_vars
-from autstr.utils.misc import decode_symbol
+from autstr.utils.misc import Convolution, decode_symbol
 
 
 class Backend:
@@ -96,7 +96,7 @@ def _convolve(words: Sequence[Sequence], padding_symbol) -> List[tuple]:
     length = max((len(w) for w in words), default=0)
     for word in words:
         word.extend([padding_symbol] * (length - len(word)))
-    return [tuple(w[i] for w in words) for i in range(length)]
+    return [Convolution(w[i] for w in words) for i in range(length)]
 
 
 class StructureBackend(Backend):
