@@ -21,6 +21,13 @@ algorithm engineering — see the [README](https://github.com/fariedabuzaid/AutS
   Tree engine and uniformly automatic classes raise `NotImplementedError`.
   (Khoussainov–Rubin–Stephan 2004; Kuske–Lohrey 2006.)
 
+### Changed
+
+- `docs/landscape.md`: §9 no longer lists the nonexistent `merge_letters` as a P1
+  transfer (now a `research` audit entry); the static-invariant/register-normalization
+  row is marked *(check)*/`research`; the ∃^∞ row cites Klimmer–Kuske–Pfau
+  (arXiv:2611.30944); the modulo-counting row has fuller references.
+
 ---
 
 ## v4.0.0 — August 2026

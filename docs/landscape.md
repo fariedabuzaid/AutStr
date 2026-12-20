@@ -100,8 +100,8 @@ implemented from it.
 | Entry | Status | Pri | Module / note | Reference |
 |---|---|---|---|---|
 | FO model checking, enumeration in length-lexicographic order | done | | `presentations`, `symbolic` | |
-| Infinity quantifier ∃^∞ | done | | `symbolic`, `utils.automata_tools` | Blumensath–Grädel 2000 |
-| Modulo-counting quantifiers ∃^(k mod m) | partial | P1 | `Formula.exmod` in `symbolic`, `utils.automata_tools.exmod_automaton`; word engine on single structures only, tree engine and classes missing | Khoussainov–Rubin–Stephan 2004; Kuske–Lohrey 2006; Klimmer–Kuske–Pfau (arXiv:2611.30944) |
+| Infinity quantifier ∃^∞ | done | | `symbolic`, `utils.automata_tools` | Blumensath–Grädel 2000; Klimmer–Kuske–Pfau, arXiv:2611.30944 (∃^∞ on a synchronous automaton costs no more than ∃; (n−1)-EXPSPACE-complete for Σn[∃,∃^∞], Thm 4.1) |
+| Modulo-counting quantifiers ∃^(k mod m) | partial | P1 | `Formula.exmod` in `symbolic`, `utils.automata_tools.exmod_automaton`; word engine on single structures only, tree engine and classes missing | Khoussainov–Rubin–Stephan 2004; Kuske–Lohrey 2006 (injective presentations; finite-word ones can be assumed injective); hardness: Klimmer–Kuske–Pfau, arXiv:2611.30944, Thm 5.1 |
 | Ramsey quantifiers (infinite cliques / homogeneous sets) | open | P2 | | Rubin 2008; Kuske–Lohrey 2010 *(check)* |
 | Counting: number of witnesses as a function, finiteness, growth of definable relations | open | P2 | | |
 | Uniformization / definable Skolem functions (least witness) as a public API | open | P2 | | |
@@ -137,8 +137,8 @@ Seeded from a quick look at the code; the scout refines these by reading it.
 
 | Entry | Status | Pri | Note |
 |---|---|---|---|
-| Letter merging (`merge_letters`) from `cocycle_groups` for other uniform classes, the graph classes in particular | open | P1 | group-class optimizations that the graph classes never received |
-| Compiler techniques of the group classes (static invariant tracking, register normalization) for the graph classes | open | P2 | |
+| Letter/alphabet compaction for uniform classes: check whether `cocycle_groups` letters can be shared with `graphs` | research | P2 | no such function exists yet (a former `merge_letters` parameter of `CocycleRankWidthGroups` was removed, see `FINALIZING.md`) |
+| Compiler techniques of the group classes (static invariant tracking, register normalization) for the graph classes *(check)* | research | P2 | no function of this name found in `groups`, `cocycle_groups`, `graphs`; name a concrete one before proposing |
 | MTBDD-based symbol handling everywhere the tree engine still enumerates symbols | open | P2 | |
 | Word/tree parity audit: features that exist on only one engine | open | P2 | one issue per concrete gap |
 | Shared code between `graphs` / `tree_graphs` and `groups` / `tree_groups` | open | P3 | |
