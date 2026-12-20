@@ -11,8 +11,19 @@ algorithm engineering — see the [README](https://github.com/fariedabuzaid/AutS
 
 ## Unreleased
 
+### Changed
+
+- **`to_tree_presentation` keeps deferred relations deferred** (#66): a
+  relation the source presentation has not built yet is no longer built at
+  transfer time. It is registered as deferred on the `TransferredPresentation`
+  and converted with `from_string_dfa` when a query first mentions it (or on
+  `relation` / `materialize`). Answers are unchanged.
+
 ### Fixed
 
+- `update` and temporary relations (`check_updated`, `evaluate(updates=...)`)
+  build the deferred relations their formulas mention, on both engines; before,
+  a formula over a still-deferred relation raised `KeyError`.
 - Tuple letters are unambiguous (#65): a single-tape element whose letters are
   themselves tuples (`interpret(..., dimension=k)`, `IntegerGrid(k)`) is no
   longer read as several tapes. `utils.misc.Convolution` marks a convolution

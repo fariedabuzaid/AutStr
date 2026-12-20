@@ -225,6 +225,7 @@ class TreeAutomaticPresentation(DeferredRelations):
                 self.automata[name] = self._prepare_automaton(value)
             else:
                 query = optimize_query(logic.Expression.fromstring(value))
+                self._materialize_for(query)  # deferred relations it mentions
                 self.automata[name] = self._prepare_automaton(
                     self._build_automaton(query))
 
@@ -267,6 +268,7 @@ class TreeAutomaticPresentation(DeferredRelations):
                 prepared[name] = self._prepare_automaton(value)
             else:
                 query = optimize_query(logic.Expression.fromstring(value))
+                self._materialize_for(query)  # deferred relations it mentions
                 prepared[name] = self._prepare_automaton(
                     self._build_automaton(query))
 

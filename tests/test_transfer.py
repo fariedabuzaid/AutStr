@@ -7,6 +7,7 @@ codec round trip on all words. The marker root makes the transfer total, so
 the tests lean on elements encoded by the empty word (the empty set of MSO0).
 """
 import itertools
+import pickle
 import random
 
 import numpy as np
@@ -272,6 +273,64 @@ class TestSentences:
                                [empty, string_chain(['1'], tree.marker)])
 
 
+class TestDeferredRelations:
+    """A relation the source has not built stays unbuilt through the transfer
+    (issue #66) and is converted on first use; answers are the word engine's."""
+
+    @staticmethod
+    def make_source():
+        built = []
+        source = MSO0()
+        reference = MSO0()
+        reference.update(Empty='all y.Subset(x,y)')
+
+        def build():
+            built.append('Empty')
+            return source._build_automaton(
+                logic.Expression.fromstring('all y.Subset(x,y)'))
+        source._declare_deferred({'Empty': build})
+        return source, reference, built
+
+    def test_not_built_until_used(self):
+        source, _, built = self.make_source()
+        tree = to_tree_presentation(source)
+        assert built == []
+        assert 'Empty' not in tree.automata
+        assert 'Empty' in tree.get_relation_symbols()
+        # a query that does not mention it leaves it alone
+        assert tree.check('exists x.Sing(x)')
+        assert built == [] and 'Empty' not in tree.automata
+        # one that does builds it, once
+        assert tree.check('exists x.Empty(x)')
+        assert built == ['Empty'] and 'Empty' in tree.automata
+        tree.check('exists x.Empty(x)')
+        assert built == ['Empty']
+
+    def test_answers_unchanged(self):
+        source, reference, _ = self.make_source()
+        tree = to_tree_presentation(source)
+        eager = to_tree_presentation(reference)
+        for phi in ['exists x.Empty(x)', 'all x.(Empty(x) -> Subset(x,x))',
+                    'exists x.(Sing(x) & Empty(x))',
+                    'all x.exists y.(Empty(y) & Subset(y,x))']:
+            assert tree.check(phi) == reference.check(phi) == eager.check(phi)
+        empty = string_chain([], tree.marker)
+        assert tree_member(tree.automata['Empty'], [empty])
+        assert not tree_member(tree.automata['Empty'],
+                               [string_chain(['1'], tree.marker)])
+        assert tree.automata['Empty'].num_states == \
+            eager.automata['Empty'].num_states
+
+    def test_materialize_and_restriction(self):
+        source, _, built = self.make_source()
+        assert to_tree_presentation(source, relations=['Subset']) \
+            .get_relation_symbols() == ['U', 'Subset']
+        assert built == []
+        tree = to_tree_presentation(source)
+        tree.materialize()
+        assert built == ['Empty'] and 'Empty' in tree.automata
+
+
 class TestFreeVariables:
     def test_naturals(self, nat, nat_tree):
         words = [tuple(nat.encode(n)) for n in (0, 1, 2, 3, 5, 6, 31, 32)]
@@ -366,3 +425,45 @@ class TestCodec:
         assert (set(), {0}) in x.subset(y)
         assert ({0, 2}, {0, 1, 2}) in x.subset(y)
         assert not ({0, 1}, {0}) in x.subset(y)
+
+
+class TestDeferredRelationsInUpdatesAndPickling:
+    """Review of #68: formula updates may mention a relation that is still
+    deferred (on either engine), and a transferred presentation with deferred
+    relations pickles whenever its source does, before and after
+    `materialize`."""
+
+    @staticmethod
+    def source():
+        source = MSO0()
+        # a formula-string definition, so the source itself pickles
+        source._declare_deferred({'Empty': 'all y.Subset(x,y)'})
+        return source
+
+    def test_word_update_over_a_deferred_relation(self):
+        word = self.source()
+        word.update(Alias='Empty(x)')
+        assert word.check('exists x.Alias(x)')
+        assert not word.check('exists x.(Alias(x) & Sing(x))')
+
+    def test_tree_update_over_a_deferred_relation(self):
+        tree = to_tree_presentation(self.source())
+        assert 'Empty' not in tree.automata
+        tree.update(Alias='Empty(x)')
+        assert tree.check('exists x.Alias(x)')
+        assert not tree.check('exists x.(Alias(x) & Sing(x))')
+
+    def test_temporary_updates_over_a_deferred_relation(self):
+        word, tree = self.source(), to_tree_presentation(self.source())
+        phi = logic.Expression.fromstring('exists x.(Alias(x) & Sing(x))')
+        for pres in (word, tree):
+            assert pres.check_updated(phi, {'Alias': 'Empty(x)'}) is False
+            assert pres.check_updated(phi, {'Alias': 'Sing(x)'}) is True
+
+    def test_pickles_before_and_after_materialize(self):
+        tree = to_tree_presentation(self.source())
+        for _ in range(2):
+            copy = pickle.loads(pickle.dumps(tree))
+            assert copy.check('exists x.Empty(x)')
+            assert not copy.check('exists x.(Empty(x) & Sing(x))')
+            tree.materialize()

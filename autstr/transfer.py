@@ -28,7 +28,7 @@ from autstr.sparse_tree_automata import Tree
 from autstr.symbolic.signature import ElementCodec, Signature
 from autstr.tree_presentations import TreeAutomaticPresentation
 from autstr.utils.tree_automata_tools import (
-    from_string_dfa, string_chain, string_chain_word,
+    attach_padding, from_string_dfa, minimize, string_chain, string_chain_word,
 )
 
 _MARKER_CANDIDATES = ('#', '^', '~', '@', '$', '%', '&')
@@ -122,6 +122,18 @@ class TransferredPresentation(TreeAutomaticPresentation):
         self.source = source
         self.codec = MarkedChainCodec(marker)
 
+    def _install_relation(self, name, definition):
+        """Build a relation the source had deferred: `definition` converts the
+        source's automaton (built now, if it still is not) with
+        `from_string_dfa`. As in the eager transfer, the source automaton is
+        already domain-restricted and saturated, so only the tree-side padding
+        and minimization are applied."""
+        if callable(definition):
+            self.automata[name] = minimize(
+                attach_padding(definition(), self.padding_symbol))
+        else:
+            super()._install_relation(name, definition)
+
     def default_signature(self):
         signature = self.source.default_signature()
         if signature is None:
@@ -145,7 +157,11 @@ def to_tree_presentation(presentation: AutomaticPresentation,
     states may in the worst case cost 2^n tree states; it never materializes
     a dense transition table.
 
-    :param presentation: the word presentation. Deferred relations are built.
+    :param presentation: the word presentation. Relations the source has not
+        built yet (deferred, see `autstr.presentations.DeferredRelations`)
+        stay deferred on the result: each is converted, building it on the
+        source if need be, when a query first mentions it or `relation` /
+        `materialize` is called. Their alphabet is assumed to be the domain's.
     :param marker: the chain root letter; by default `fresh_marker`. It must
         not be a letter of the presentation's alphabet and must not sort
         before the padding symbol.
@@ -164,8 +180,14 @@ def to_tree_presentation(presentation: AutomaticPresentation,
         else list(relations)
     if 'U' not in names:
         names.insert(0, 'U')
-    source = {name: presentation.relation(name) for name in names}
-    alphabet = set()
+    pending = set(getattr(presentation, '_deferred', ())) \
+        - set(presentation.automata)
+    lazy = [name for name in names if name in pending]
+    source = {name: presentation.relation(name) for name in names
+              if name not in pending}
+    # Relations of one presentation share the domain's alphabet, so the
+    # deferred ones need not be built to know it.
+    alphabet = set(presentation.automata['U'].base_alphabet_frozen)
     for dfa in source.values():
         alphabet |= set(dfa.base_alphabet_frozen)
     if marker is None:
@@ -180,6 +202,27 @@ def to_tree_presentation(presentation: AutomaticPresentation,
                 for name, dfa in source.items()}
     # the word automata are already domain-restricted and saturated, and the
     # transfer preserves both
-    return TransferredPresentation(automata, marker, presentation,
-                                   padding_symbol=padding,
-                                   enforce_consistency=False)
+    result = TransferredPresentation(automata, marker, presentation,
+                                     padding_symbol=padding,
+                                     enforce_consistency=False)
+    if lazy:
+        result._declare_deferred({
+            name: _DeferredConversion(presentation, name, marker,
+                                      frozenset(alphabet))
+            for name in lazy})
+    return result
+
+
+class _DeferredConversion:
+    """The deferred definition of a transferred relation: builds the source
+    relation if need be and converts it. A module-level class rather than a
+    closure, so a transferred presentation pickles whenever its source does
+    (before or after `materialize`)."""
+
+    def __init__(self, source, name, marker, alphabet):
+        self.source, self.name = source, name
+        self.marker, self.alphabet = marker, alphabet
+
+    def __call__(self):
+        return from_string_dfa(self.source.relation(self.name),
+                               marker=self.marker, alphabet=set(self.alphabet))
