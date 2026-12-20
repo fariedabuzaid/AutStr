@@ -25,6 +25,8 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
+      - name: Treat all files as plain bytes (no LFS filter, same as implement.yml)
+        run: echo '* -filter' >> .git/info/attributes
       - uses: astral-sh/setup-uv@v6
         with:
           python-version: "3.12"
