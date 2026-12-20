@@ -11,6 +11,14 @@ algorithm engineering — see the [README](https://github.com/fariedabuzaid/AutS
 
 ## Unreleased
 
+### Changed
+
+- **`to_tree_presentation` keeps deferred relations deferred** (#66): a
+  relation the source presentation has not built yet is no longer built at
+  transfer time. It is registered as deferred on the `TransferredPresentation`
+  and converted with `from_string_dfa` when a query first mentions it (or on
+  `relation` / `materialize`). Answers are unchanged.
+
 ### Added
 
 - **Word-to-tree transfer — `autstr.transfer`**: `to_tree_presentation(p)`
