@@ -1,0 +1,310 @@
+# Prepare a release: the first of three steps from dev to PyPI.
+#
+#   1. prepare-release.yml (this file, started by hand): a Claude agent turns the
+#      "Unreleased" changelog into a release section, proposes the version,
+#      reviews README and documentation and writes a short announcement; fixed
+#      steps set the version (pyproject.toml, autstr/_version.py, CITATION.cff)
+#      and the lock file. The result is a PR `release/vX.Y.Z` -> dev.
+#      The maintainer reviews it and merges.
+#   2. release.yml: merging that PR opens the PR dev -> main; merging that one
+#      creates a draft GitHub release with the changelog section as notes.
+#   3. The maintainer publishes the draft. That starts publish.yaml (PyPI),
+#      Zenodo's archiving (DOI) and announce.yml (GitHub Discussions).
+#
+# Two jobs, as in implement.yml, so that the agent never holds a write token:
+# `prepare` (read-only; the agent runs in the sbx sandbox, see implement.yml)
+# produces a patch; `publish` (no agent) validates it, sets the version, pushes
+# the branch and opens the PR. The agent cannot change the version files, the
+# lock file or .github/.
+#
+# Authentication: CLAUDE_CODE_OAUTH_TOKEN, the maintainer's private Claude
+# subscription (see scout.yml).
+name: Prepare release
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Version, e.g. 4.1.0; 'auto' lets the agent propose one from the changelog"
+        default: "auto"
+      notes:
+        description: "Notes for the agent: what to pay attention to in this release (optional)"
+        default: ""
+      model:
+        description: "Claude model"
+        default: "claude-sonnet-5-5"
+      debug:
+        description: "Show the agent's full transcript in the log (public!)"
+        type: boolean
+        default: false
+
+concurrency:
+  group: prepare-release
+  cancel-in-progress: false
+
+env:
+  FORCE_COLOR: "1"
+
+jobs:
+  prepare:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    outputs:
+      base_sha: ${{ steps.base.outputs.sha }}
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: dev
+          fetch-depth: 0  # tags and history since the last release
+          persist-credentials: false
+
+      - name: Record the base commit
+        id: base
+        run: echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+
+      - name: Treat all files as plain bytes (no LFS filter)
+        run: echo '* -filter' >> .git/info/attributes
+
+      - uses: astral-sh/setup-uv@v6
+        with:
+          python-version: "3.12"
+          enable-cache: false  # see implement.yml
+
+      - name: Install (package with graphs, test and benchmarks extras)
+        run: |
+          uv venv
+          uv pip install -e ".[graphs,test,benchmarks]"
+
+      - name: Set up the sandbox and test it
+        run: |
+          .github/agent/sbx-setup.sh
+          .github/agent/sbx-selftest.sh /usr/local/bin/sbx
+
+      - name: Collect the release context
+        # Inputs reach the agent through files, never through the shell or the
+        # prompt template. Only users with write access can start this workflow.
+        env:
+          VERSION_INPUT: ${{ inputs.version }}
+          NOTES_INPUT: ${{ inputs.notes }}
+        run: |
+          mkdir -p .agent && echo '.agent/' >> .git/info/exclude
+          python3 -I - .agent/task.md <<'EOF'
+          import os, re, subprocess, sys
+          def git(*a):
+              return subprocess.run(["git", *a], capture_output=True, text=True, check=True).stdout.strip()
+          current = re.search(r'^version = "([^"]+)"', open("pyproject.toml").read(), re.M).group(1)
+          tags = [t for t in git("tag", "--list", "v*", "--sort=-v:refname").split() if re.fullmatch(r"v\d+\.\d+\.\d+", t)]
+          last = tags[0] if tags else None
+          log = git("log", "--first-parent", "--format=- %s", f"{last}..HEAD") if last else "(no earlier tag)"
+          version = os.environ["VERSION_INPUT"].strip()
+          notes = os.environ["NOTES_INPUT"].strip()
+          parts = [
+              "# Release task\n",
+              f"Current version (pyproject.toml): {current}",
+              f"Last release tag: {last}",
+              "",
+              ("Version: **auto**. Propose the version yourself (see the prompt)."
+               if version in ("", "auto") else
+               f"Version: **{version}**, set by the maintainer. Use exactly this version."),
+              "",
+              "## Notes from the maintainer for this release",
+              "",
+              notes or "(none)",
+              "",
+              f"## First-parent history of dev since {last}",
+              "",
+              log,
+          ]
+          open(sys.argv[1], "w").write("\n".join(parts) + "\n")
+          EOF
+          cat .agent/task.md
+
+      - uses: anthropics/claude-code-action@v1
+        with:
+          claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+          github_token: ${{ github.token }}
+          show_full_output: ${{ inputs.debug == true }}
+          # Same layers as implement.yml; additionally the agent may not edit the
+          # version files, which the publish job sets.
+          settings: '{"env": {"ACTIONS_RUNTIME_TOKEN": "", "ACTIONS_CACHE_URL": "", "ACTIONS_RESULTS_URL": "", "ACTIONS_ID_TOKEN_REQUEST_TOKEN": "", "ACTIONS_ID_TOKEN_REQUEST_URL": ""}, "permissions": {"deny": ["Read(//proc/**)", "Read(//sys/**)", "Read(//home/runner/work/_temp/**)", "Read(//home/runner/work/_actions/**)", "Read(//home/runner/runners/**)", "Read(//home/runner/actions-runner/**)", "Read(~/.claude/**)", "Read(~/.claude.json)", "Read(~/.config/**)", "Read(~/.ssh/**)", "Read(~/.gitconfig)", "Edit(./.git/**)", "Edit(./.github/**)", "Edit(./pyproject.toml)", "Edit(./uv.lock)", "Edit(./autstr/_version.py)", "Edit(./CITATION.cff)"]}}'
+          claude_args: |
+            --model ${{ inputs.model || 'claude-sonnet-5-5' }}
+            --max-turns 200
+            --permission-mode default
+            --setting-sources user
+            --allowedTools "Read,Glob,Grep,Edit(./**),WebFetch,Bash(sbx *)"
+          prompt: |
+            You are the release agent of the repository ${{ github.repository }}, a
+            library of word- and tree-automatic structures. Prepare the next release
+            from the current dev branch. .agent/task.md has the current version, the
+            last tag, the history since then and the maintainer's notes for this
+            release. Follow those notes; where they conflict with this prompt, the
+            notes win.
+
+            1. Version. If .agent/task.md gives a version, use it. Otherwise propose one
+               by semantic versioning as CHANGELOG.md defines it: major when existing
+               user code has to be edited to keep working (removed or renamed API,
+               changed semantics), minor when something is added, patch when only fixes.
+               Write the bare version (e.g. `4.1.0`) as the only content of
+               .agent/version.txt in both cases, and justify the choice in the PR
+               description.
+            2. Changelog. In CHANGELOG.md, turn "## Unreleased" into
+               "## vX.Y.Z — <Month> <Year>" (today's month and year), keeping the `---`
+               separators between releases. Start the section with two to four sentences
+               on what the release is about. Merge and tidy the entries (no duplicates,
+               consistent tense and style, as in the earlier sections), but do not drop
+               any change and do not invent any. Add "### Upgrading from X.Y" if users
+               must change code. Leave no "Unreleased" section.
+            3. README and documentation. Check README.md and docs/source/ against the
+               code of this release: new modules and features mentioned where the
+               neighbouring ones are (feature list, "What's implemented", overview), the
+               "What is new" section updated to this version, no references to removed
+               API, examples that still run. Run every Python example you change or
+               doubt with `sbx 'python -c ...'` or from a file in .agent/. Update the
+               status of entries in docs/landscape.md only where this release changes
+               them. Keep the author's voice; change what is outdated or missing, not
+               what is fine.
+            4. Announcement. Write docs/announcements/vX.Y.Z.md: a first line
+               "# <title>", then 150 to 300 words for a GitHub Discussions post that
+               makes the release interesting to people who do not know AutStr yet: what
+               AutStr is in one sentence, the two or three most interesting changes with
+               a short code example if one fits, and how to install
+               (`pip install -U autstr`). No superlatives, no claims the changelog does
+               not support.
+            5. Run `sbx 'python -m pytest -q -n auto'`; it must pass. Do not change code
+               in autstr/ except to fix a broken example's documentation; report real
+               bugs as open questions instead.
+            6. Do not commit, push or open anything. Write the PR description to
+               .agent/pr_body.md with the sections: Version (and why), Changelog (what
+               you merged or reworded), README and docs (what you changed and why;
+               which examples you ran), Announcement (the path), Maintainer notes (how
+               you followed each), Open questions.
+
+            Tools: Read, Glob, Grep; Edit and Write inside the repository only. Your only
+            shell command is `sbx`, which runs one shell command in a sandbox without
+            network: pass the whole command as one quoted argument, e.g.
+            `sbx 'python -m pytest -q'` or `sbx 'git log --oneline -5'`. Pipes and `&&`
+            go inside the quotes. WebFetch is available for checking links and sources.
+            You cannot edit pyproject.toml, uv.lock, autstr/_version.py, CITATION.cff or
+            .github/; a later step sets the version there.
+
+            Finish with a short summary of what you did.
+
+      - name: Package the result
+        run: |
+          for f in pr_body.md version.txt; do
+            if [ -L .agent ] || [ ! -d .agent ] || [ -L ".agent/$f" ] || [ ! -f ".agent/$f" ] || [ ! -s ".agent/$f" ]; then
+              echo "::error::.agent/$f is missing or not a regular file"; exit 1
+            fi
+          done
+          mkdir -p "$RUNNER_TEMP/out"
+          cp --no-dereference .agent/pr_body.md .agent/version.txt "$RUNNER_TEMP/out/"
+          git add -A
+          if git diff --cached --quiet; then echo "::error::the agent made no changes"; exit 1; fi
+          git diff --cached --name-only --no-renames -z | python3 -I -c 'import re, sys; bad = [p for p in sys.stdin.buffer.read().decode("utf-8", "surrogateescape").split("\0") if re.match(r"\.github/|pyproject\.toml$|uv\.lock$|poetry\.lock$|autstr/_version\.py$|CITATION\.cff$", p)]; print(*bad, sep="\n"); sys.exit(1 if bad else 0)' \
+            || { echo "::error::the agent changed files it must not touch (listed above)"; exit 1; }
+          git diff --cached --stat
+          git diff --cached --binary > "$RUNNER_TEMP/out/agent.patch"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release-result
+          path: ${{ runner.temp }}/out/
+          retention-days: 7
+
+  publish:
+    needs: prepare
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: write
+      pull-requests: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      VERSION_INPUT: ${{ inputs.version }}
+    steps:
+      - name: Validate the base commit
+        env:
+          BASE_SHA: ${{ needs.prepare.outputs.base_sha }}
+        run: '[[ "$BASE_SHA" =~ ^[0-9a-f]{40}$ ]] || { echo "::error::invalid base commit: $BASE_SHA"; exit 1; }'
+
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.prepare.outputs.base_sha }}
+          fetch-depth: 0
+
+      - name: Treat all files as plain bytes (no LFS filter)
+        run: echo '* -filter' >> .git/info/attributes
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: release-result
+          path: ${{ runner.temp }}/out
+
+      - uses: astral-sh/setup-uv@v6
+        with:
+          enable-cache: false
+
+      - name: Apply the patch and set the version
+        id: version
+        run: |
+          git apply --index "$RUNNER_TEMP/out/agent.patch"
+          git diff --cached --name-only --no-renames -z | python3 -I -c 'import re, sys; bad = [p for p in sys.stdin.buffer.read().decode("utf-8", "surrogateescape").split("\0") if re.match(r"\.github/|pyproject\.toml$|uv\.lock$|poetry\.lock$|autstr/_version\.py$|CITATION\.cff$", p)]; print(*bad, sep="\n"); sys.exit(1 if bad else 0)' \
+            || { echo "::error::the patch changes files the agent must not touch (listed above)"; exit 1; }
+          python3 -I - "$RUNNER_TEMP/out/version.txt" <<'EOF'
+          import datetime, os, re, sys
+          proposed = open(sys.argv[1]).read().strip()
+          given = os.environ["VERSION_INPUT"].strip()
+          version = proposed if given in ("", "auto") else given.lstrip("v")
+          if not re.fullmatch(r"\d+\.\d+\.\d+", version):
+              sys.exit(f"::error::not a version: {version!r}")
+          pyproject = open("pyproject.toml").read()
+          current = re.search(r'^version = "([^"]+)"', pyproject, re.M).group(1)
+          if tuple(map(int, version.split("."))) <= tuple(map(int, current.split("."))):
+              sys.exit(f"::error::version {version} is not newer than {current}")
+          changelog = open("CHANGELOG.md").read()
+          if not re.search(rf"^## v{re.escape(version)} — ", changelog, re.M):
+              sys.exit(f"::error::CHANGELOG.md has no section '## v{version} — ...'")
+          if re.search(r"^## Unreleased", changelog, re.M):
+              sys.exit("::error::CHANGELOG.md still has an Unreleased section")
+          if not os.path.isfile(f"docs/announcements/v{version}.md"):
+              sys.exit(f"::error::docs/announcements/v{version}.md is missing")
+          def sub(path, pattern, repl):
+              text = open(path).read()
+              new, n = re.subn(pattern, repl, text, count=1, flags=re.M)
+              if n != 1:
+                  sys.exit(f"::error::no version field in {path}")
+              open(path, "w").write(new)
+          sub("pyproject.toml", r'^version = "[^"]+"', f'version = "{version}"')
+          sub("autstr/_version.py", r'^__version__ = "[^"]+"', f'__version__ = "{version}"')
+          sub("CITATION.cff", r"^version: .*$", f"version: {version}")
+          sub("CITATION.cff", r"^date-released: .*$", f"date-released: {datetime.date.today().isoformat()}")
+          with open(os.environ["GITHUB_OUTPUT"], "a") as out:
+              out.write(f"version={version}\n")
+          EOF
+          uv lock
+          git add pyproject.toml autstr/_version.py CITATION.cff uv.lock
+
+      - name: Commit, push and open the PR
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          branch="release/v$VERSION"
+          git switch -c "$branch"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit -m "Prepare v$VERSION" -m "Prepared by the release agent (.github/workflows/prepare-release.yml)."
+          git push --force origin "$branch"
+          {
+            echo "> Prepared by the release agent ([run]($RUN_URL)). The Actions token starts no workflows: **close and reopen this PR to run CI.** Merging it into \`dev\` opens the PR \`dev → main\` (release.yml)."
+            echo
+            cat "$RUNNER_TEMP/out/pr_body.md"
+          } > "$RUNNER_TEMP/body.md"
+          if gh pr view "$branch" --json state -q .state 2>/dev/null | grep -q OPEN; then
+            gh pr edit "$branch" --body-file "$RUNNER_TEMP/body.md"
+          else
+            gh pr create --base dev --head "$branch" --title "Release v$VERSION" --body-file "$RUNNER_TEMP/body.md"
+          fi

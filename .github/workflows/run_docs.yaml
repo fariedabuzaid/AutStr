@@ -3,8 +3,12 @@ name: Build and Deploy Docs
 on:
   pull_request:
   push:
+    # dev too, build only: the release pipeline opens the dev -> main PR with
+    # the Actions token, which starts no workflows, so that PR relies on the
+    # checks that already ran on the dev commit (required by the ruleset).
     branches:
       - 'main'
+      - 'dev'
 
 # Least privilege by default: everything gets read-only access. The deploy job
 # grants itself the pages/id-token scopes it needs to publish through GitHub's
