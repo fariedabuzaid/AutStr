@@ -23,6 +23,15 @@ algorithm engineering — see the [README](https://github.com/fariedabuzaid/AutS
 
 ### Changed
 
+- **Faster `check` on sentences with a leading quantifier block.** On both
+  engines, `AutomaticPresentation.check`, `TreeAutomaticPresentation.check`
+  and the symbolic `Formula.check()` (single structures) now replace a maximal
+  leading block of ∃ (or of ∀, for sentences, via the negated matrix) by one
+  emptiness test of the matrix's automaton instead of one projection
+  (determinization) per quantifier. Answers are unchanged. New
+  `utils.logic.leading_block_query`, `check_updated` on both presentations,
+  `Backend.check`; new benchmark `benchmarks/leading_block_check.py`.
+  `check_member` and the class layer are untouched.
 - `docs/landscape.md`: §9 no longer lists the nonexistent `merge_letters` as a P1
   transfer (now a `research` audit entry); the static-invariant/register-normalization
   row is marked *(check)*/`research`; the ∃^∞ row cites Klimmer–Kuske–Pfau

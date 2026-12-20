@@ -292,8 +292,15 @@ class SymbolicContext:
 
     def check(self, formula: E.Formula) -> bool:
         """True if the formula is satisfiable over the structure -- free
-        variables read as existentially quantified."""
-        return not self.evaluate(formula).is_empty()
+        variables read as existentially quantified.
+
+        On a single structure a leading block of same-kind quantifiers is not
+        projected away: one emptiness test of the matrix's automaton replaces
+        it (see `autstr.utils.logic.leading_block_query`)."""
+        compiler = Compiler(self)
+        expression, _ = compiler.compile(formula)
+        return self.backend.check(expression, compiler.updates,
+                                  compiler.prepared)
 
     # ------------------------------------------------------------------
     # member-level evaluation (uniformly automatic classes)

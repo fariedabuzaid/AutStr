@@ -13,6 +13,7 @@ re-saturation, the tree analog of the string pipeline's pad/unpad dance.
 """
 import json
 import struct
+from contextlib import contextmanager
 import zlib
 from typing import Dict, Optional, Union
 
@@ -22,7 +23,9 @@ from autstr.presentations import DeferredRelations
 from autstr.sparse_tree_automata import (
     SparseTreeAutomaton, SparseTreeAutomatonSerializer,
 )
-from autstr.utils.logic import get_free_elementary_vars, optimize_query
+from autstr.utils.logic import (
+    get_free_elementary_vars, leading_block_query, optimize_query,
+)
 from autstr.utils.tree_automata_tools import (
     attach_padding, expand, minimize, project,
 )
@@ -231,7 +234,50 @@ class TreeAutomaticPresentation(DeferredRelations):
             phi = logic.Expression.fromstring(phi)
         phi = phi.simplify()
         self._materialize_for(phi)
-        return not self._build_automaton(phi).is_empty()
+        return self._check_simplified(phi)
+
+    def _check_simplified(self, phi) -> bool:
+        """Truth of a simplified formula as one emptiness test: a leading block
+        of same-kind quantifiers is not projected away (see
+        `autstr.utils.logic.leading_block_query`)."""
+        query, expect_empty = leading_block_query(phi)
+        return self._build_automaton(query).is_empty() == expect_empty
+
+    def check_updated(self, phi, updates: Optional[Dict[str, Union[
+            SparseTreeAutomaton, str]]] = None) -> bool:
+        """`check` with relations installed for this call only, as in
+        `evaluate`; used by the symbolic layer."""
+        phi = optimize_query(phi).simplify()
+        self._materialize_for(phi)
+        with self._temporary_relations(updates):
+            return self._check_simplified(phi)
+
+    @contextmanager
+    def _temporary_relations(self, updates):
+        """Install `updates` (automata or formula strings) for the duration of
+        a query; they are prepared exactly as at construction time."""
+        if not updates:
+            yield
+            return
+        prepared = {}
+        for name, value in updates.items():
+            if name == 'U':
+                raise ValueError("cannot replace the domain automaton")
+            if isinstance(value, SparseTreeAutomaton):
+                prepared[name] = self._prepare_automaton(value)
+            else:
+                query = optimize_query(logic.Expression.fromstring(value))
+                prepared[name] = self._prepare_automaton(
+                    self._build_automaton(query))
+
+        backup = self.automata
+        self.automata = dict(self.automata, **prepared)
+        try:
+            yield
+        finally:
+            # Restore even if the build raises; otherwise a failed query would
+            # leave the temporary relations installed on the presentation.
+            self.automata = backup
 
     def evaluate(self, phi, updates: Optional[Dict[str, Union[
             SparseTreeAutomaton, str]]] = None) -> SparseTreeAutomaton:
@@ -249,28 +295,8 @@ class TreeAutomaticPresentation(DeferredRelations):
             phi = logic.Expression.fromstring(phi)
         phi = optimize_query(phi)
         self._materialize_for(phi)
-        if not updates:
+        with self._temporary_relations(updates):
             return self._build_automaton(phi)
-
-        prepared = {}
-        for name, value in updates.items():
-            if name == 'U':
-                raise ValueError("cannot replace the domain automaton")
-            if isinstance(value, SparseTreeAutomaton):
-                prepared[name] = self._prepare_automaton(value)
-            else:
-                query = optimize_query(logic.Expression.fromstring(value))
-                prepared[name] = self._prepare_automaton(
-                    self._build_automaton(query))
-
-        backup = self.automata
-        self.automata = dict(self.automata, **prepared)
-        try:
-            return self._build_automaton(phi)
-        finally:
-            # Restore even if the build raises; otherwise a failed query would
-            # leave the temporary relations installed on the presentation.
-            self.automata = backup
 
     def _operand_automaton(self, psi, free_operand, free_vars
                            ) -> SparseTreeAutomaton:
