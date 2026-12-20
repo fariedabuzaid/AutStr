@@ -30,6 +30,11 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y graphviz
+          # Newer runner images ship graphviz with only the dot layout engine
+          # registered; re-register the installed plugins (neato & co.) and
+          # fail early if neato still does not work (the graphs notebook uses it).
+          sudo dot -c
+          echo 'graph { a -- b }' | neato -Tplain
 
       - name: Install the package and the documentation toolchain
         run: |
