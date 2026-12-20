@@ -29,7 +29,9 @@ from typing import Dict, List, Optional, Sequence, Set, Tuple
 import numpy as np
 
 from autstr.mtbdd import NONE, STORE, num_bits, var_tables
-from autstr.utils.misc import alphabet_from_json, encode_symbol
+from autstr.utils.misc import (
+    Convolution, alphabet_from_json, encode_symbol, symbol_components,
+)
 
 
 # ====================================================================
@@ -81,8 +83,13 @@ class Tree:
 
 
 def tree_to_arrays(tree: Tree, base_alphabet: Set, arity: int = 1):
-    """Convert a Tree with tuple/symbol labels to the post-order array format
-    (labels encoded as integers over base_alphabet^arity)."""
+    """Convert a Tree to the post-order array format (labels encoded as
+    integers over base_alphabet^arity).
+
+    A label is read as the convolution of its tapes if it is a `Convolution`
+    (what `convolve_trees` builds) or, for ``arity`` > 1, any tuple. For a
+    single tape the label is one letter, tuple-valued or not, so presentations
+    over product alphabets are unambiguous (issue #65)."""
     base = frozenset(base_alphabet)
     labels, lefts, rights = [], [], []
     # iterative post-order: (node, child indices resolved?) via two-phase stack
@@ -97,7 +104,7 @@ def tree_to_arrays(tree: Tree, base_alphabet: Set, arity: int = 1):
             stack.append((node.right, False))
             stack.append((node.left, False))
         else:
-            label = node.label if isinstance(node.label, tuple) else (node.label,)
+            label = symbol_components(node.label, arity, base)
             labels.append(encode_symbol(label, base))
             lefts.append(index[id(node.left)] if node.left is not None else -1)
             rights.append(index[id(node.right)] if node.right is not None else -1)
@@ -110,12 +117,13 @@ def tree_to_arrays(tree: Tree, base_alphabet: Set, arity: int = 1):
 def convolve_trees(trees: Sequence[Tree], base_alphabet: Set,
                    padding_symbol) -> Tree:
     """Overlay k trees into one tree over the tuple alphabet: the domain is
-    the union of the domains, absent positions are padded."""
+    the union of the domains, absent positions are padded. The labels are
+    `Convolution` tuples, also for k = 1, so a tuple letter stays one letter."""
     def merge(nodes):
         if all(n is None for n in nodes):
             return None
-        label = tuple(n.label if n is not None else padding_symbol
-                      for n in nodes)
+        label = Convolution(n.label if n is not None else padding_symbol
+                            for n in nodes)
         left = merge([n.left if n is not None else None for n in nodes])
         right = merge([n.right if n is not None else None for n in nodes])
         return Tree(label, left, right)

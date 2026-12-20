@@ -109,6 +109,13 @@ propose them yet.
    issue with a link that opens the pull request against `dev`.
 4. **Merge:** always by a maintainer, into `dev`. Releases go from `dev` to
    `main`.
+5. **Release:** a maintainer starts "Prepare release" (optionally with a version
+   and notes for the agent). The release agent writes the changelog section,
+   reviews README and documentation and writes the announcement; the version is
+   set by fixed steps. Merging the PR `release/vX.Y.Z` into `dev` opens the PR
+   `dev` -> `main`; merging that creates a draft release. Publishing the draft
+   uploads to PyPI, archives on Zenodo and posts the announcement in GitHub
+   Discussions.
 
 The scout runs once a month and files at most a handful of proposals, the
 most valuable first. A `kind:landscape` proposal changes `docs/landscape.md`

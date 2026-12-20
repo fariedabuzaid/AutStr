@@ -54,6 +54,18 @@ def fresh_marker(alphabet: Iterable, padding_symbol: Any = None) -> Any:
     letters = set(alphabet)
     first = min(letters | ({padding_symbol} if padding_symbol is not None
                            else set()))
+    if all(isinstance(x, tuple) for x in letters):
+        # a product alphabet: a tuple that differs from every letter in each
+        # component is no letter, and it sorts after `first` lexicographically
+        # because its first component does
+        width = len(first)
+        if any(len(x) != width for x in letters):
+            raise ValueError("cannot choose a marker for letters of "
+                             "different widths; pass one explicitly")
+        return tuple(fresh_marker({x[i] for x in letters},
+                                  first[i] if padding_symbol is not None
+                                  else None)
+                     for i in range(width))
     if all(isinstance(x, int) for x in letters):
         return max(letters) + 1
     if all(isinstance(x, str) for x in letters):
@@ -159,7 +171,9 @@ def to_tree_presentation(presentation: AutomaticPresentation,
         and the same padding symbol.
     :raises ValueError: for an unsuitable marker.
 
-    Letters that are themselves tuples are not supported yet (issue #65).
+    Letters may themselves be tuples (a product alphabet, as of
+    `autstr.interpretations.interpret` with ``dimension`` > 1): a single-tape
+    tree label is always one letter, see `autstr.utils.misc.symbol_components`.
     """
     padding = presentation.padding_symbol
     names = list(presentation.get_relation_symbols()) if relations is None \

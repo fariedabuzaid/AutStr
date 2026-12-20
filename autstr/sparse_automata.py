@@ -33,7 +33,7 @@ from autstr.mtbdd import (
     NONE, STORE, TOP, ComputedTable, NodeStore, bits_of, num_bits, var_tables,
 )
 from autstr.utils.misc import (
-    alphabet_from_json, decode_symbol, encode_symbol,
+    alphabet_from_json, decode_symbol, encode_symbol, symbol_components,
 )
 
 
@@ -418,9 +418,17 @@ class SparseDFA:
             state = target
         return state
 
+    def _encode_letter(self, symbol) -> int:
+        """Encode one input symbol; a single-tape symbol may be a tuple letter
+        (see `autstr.utils.misc.symbol_components`)."""
+        return encode_symbol(
+            symbol_components(symbol, self.symbol_arity,
+                              self.base_alphabet_frozen),
+            self.base_alphabet_frozen)
+
     def accepts(self, word) -> bool:
-        word = np.array([encode_symbol(s, self.base_alphabet_frozen)
-                         for s in word], dtype=np.int64)
+        word = np.array([self._encode_letter(s) for s in word],
+                        dtype=np.int64)
         return bool(self.is_accepting[self.compute(word)])
 
     def _encode_words(self, words) -> np.ndarray:
@@ -428,7 +436,7 @@ class SparseDFA:
         if isinstance(words, np.ndarray) and np.issubdtype(words.dtype, np.integer):
             return words
         return np.array([
-            [encode_symbol(s, self.base_alphabet_frozen) for s in word]
+            [self._encode_letter(s) for s in word]
             for word in words
         ], dtype=np.int64)
 

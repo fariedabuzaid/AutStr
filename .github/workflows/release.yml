@@ -1,0 +1,95 @@
+# Release cascade, step 2 of 3 (see prepare-release.yml).
+#
+# - A merged PR `release/vX.Y.Z` -> dev opens the PR dev -> main.
+#   Its head is the dev merge commit, on which the required checks already ran
+#   (run_tests and run_docs run on pushes to dev). A PR opened with the Actions
+#   token starts no workflows itself, so it relies on those checks.
+# - A merged PR "Release vX.Y.Z" dev -> main creates a *draft* GitHub release for
+#   the tag vX.Y.Z on the merge commit, with the changelog section as notes.
+#   Publishing the draft is left to the maintainer: it uploads to PyPI
+#   (publish.yaml), lets Zenodo archive the release and posts the announcement
+#   (announce.yml). A draft starts none of these.
+name: Release
+
+on:
+  pull_request:
+    types: [closed]
+    branches: [dev, main]
+
+permissions:
+  contents: read
+
+jobs:
+  open-main-pr:
+    if: >-
+      github.event.pull_request.merged == true &&
+      github.event.pull_request.base.ref == 'dev' &&
+      startsWith(github.event.pull_request.head.ref, 'release/v') &&
+      github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      pull-requests: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      HEAD_REF: ${{ github.event.pull_request.head.ref }}
+      MERGE_SHA: ${{ github.event.pull_request.merge_commit_sha }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.merge_commit_sha }}
+          persist-credentials: false
+
+      - name: Open the PR dev -> main
+        run: |
+          version="${HEAD_REF#release/v}"
+          [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "::error::bad release branch: $HEAD_REF"; exit 1; }
+          grep -q "^version = \"$version\"" pyproject.toml || { echo "::error::pyproject.toml is not at $version"; exit 1; }
+          python3 -I .github/release_notes.py "$version" > "$RUNNER_TEMP/notes.md"
+          {
+            echo "Merging this PR creates the **draft** release v$version on \`main\`. Publishing the draft uploads to PyPI, archives the release on Zenodo and posts the announcement."
+            echo
+            echo "The required checks are those of the \`dev\` commit $MERGE_SHA (this PR was opened by Actions and starts no workflows itself)."
+            echo
+            echo "---"
+            echo
+            cat "$RUNNER_TEMP/notes.md"
+          } > "$RUNNER_TEMP/body.md"
+          if [ -n "$(gh pr list --base main --head dev --state open --json number -q '.[0].number // empty')" ]; then
+            gh pr edit dev --title "Release v$version" --body-file "$RUNNER_TEMP/body.md"
+          else
+            gh pr create --base main --head dev --title "Release v$version" --body-file "$RUNNER_TEMP/body.md"
+          fi
+
+  draft-release:
+    if: >-
+      github.event.pull_request.merged == true &&
+      github.event.pull_request.base.ref == 'main' &&
+      github.event.pull_request.head.ref == 'dev' &&
+      startsWith(github.event.pull_request.title, 'Release v')
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      MERGE_SHA: ${{ github.event.pull_request.merge_commit_sha }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.merge_commit_sha }}
+          persist-credentials: false
+
+      - name: Create the draft release
+        run: |
+          version=$(python3 -I -c 'import re; print(re.search(r"^version = \"([^\"]+)\"", open("pyproject.toml").read(), re.M).group(1))')
+          [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "::error::bad version: $version"; exit 1; }
+          if gh release view "v$version" >/dev/null 2>&1; then
+            echo "::error::a release v$version exists already"; exit 1
+          fi
+          python3 -I .github/release_notes.py "$version" > "$RUNNER_TEMP/notes.md"
+          title=$(sed -n '1s/^# //p' "docs/announcements/v$version.md" 2>/dev/null)
+          gh release create "v$version" --draft --target "$MERGE_SHA" \
+            --title "v$version${title:+ — $title}" --notes-file "$RUNNER_TEMP/notes.md"
+          echo "Draft release v$version created; publish it on the Releases page." >> "$GITHUB_STEP_SUMMARY"
