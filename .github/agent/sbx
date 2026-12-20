@@ -17,9 +17,21 @@
 #        sbx <program> [args...]
 set -euo pipefail
 
-ws="${AGENT_WORKSPACE:-$PWD}"
-ws="$(cd "$ws" && pwd -P)"
-[ -e "$ws/.git" ] || { echo "sbx: $ws is not a git checkout" >&2; exit 2; }
+# Configuration comes from root-owned files that a trusted workflow step
+# writes before the agent starts (see implement.yml), never from anything the
+# sandboxed code or the agent can change:
+#   /etc/sbx/workspace  the absolute path of the checkout
+#   /etc/sbx/binds      extra host directories to bind read-only, one per
+#                       line (e.g. the uv-managed Python the venv links to)
+conf=/etc/sbx
+for f in "$conf/workspace" "$conf/binds"; do
+  if [ ! -f "$f" ] || [ -L "$f" ] || [ "$(stat -c %u "$f")" != 0 ]; then
+    echo "sbx: $f missing or not a root-owned regular file" >&2; exit 2
+  fi
+done
+ws="$(head -n1 "$conf/workspace")"
+case "$ws" in /*) ;; *) echo "sbx: workspace must be absolute" >&2; exit 2 ;; esac
+[ -d "$ws/.git" ] || { echo "sbx: $ws is not a git checkout" >&2; exit 2; }
 
 if [ "$#" -eq 0 ]; then
   echo "usage: sbx '<shell command>'" >&2
@@ -56,27 +68,11 @@ for d in /lib64 /lib32; do
 done
 [ -d /opt ] && args+=(--ro-bind /opt /opt)
 
-# The venv's interpreter may live under $HOME (uv-managed Python); bind its
-# installation read-only.
-if [ -x "$ws/.venv/bin/python" ]; then
-  args+=(--setenv VIRTUAL_ENV "$ws/.venv")
-  venv_real="$(readlink -f "$ws/.venv")"
-  case "$venv_real" in
-    "$ws"/*) ;;
-    *) args+=(--ro-bind "$venv_real" "$venv_real") ;;  # a symlinked venv
-  esac
-  # Bind the directory that holds the installation, not only the resolved
-  # one: uv links the venv through a version alias (cpython-3.12-... ->
-  # cpython-3.12.14-...) that lives next to it.
-  for link in "$(readlink "$ws/.venv/bin/python")" "$(readlink -f "$ws/.venv/bin/python")"; do
-    case "$link" in /*) ;; *) continue ;; esac
-    root="$(dirname "$(dirname "$(dirname "$link")")")"
-    case "$root" in
-      /|/usr|/usr/*|/opt|/opt/*) ;;
-      *) args+=(--ro-bind "$root" "$root") ;;
-    esac
-  done
-fi
+[ -d "$ws/.venv" ] && args+=(--setenv VIRTUAL_ENV "$ws/.venv")
+while IFS= read -r dir; do
+  [ -n "$dir" ] || continue
+  args+=(--ro-bind "$dir" "$dir")
+done < "$conf/binds"
 
 # Workspace writable, its .git read-only (hooks and config would otherwise
 # run code outside the sandbox the next time a step uses git).

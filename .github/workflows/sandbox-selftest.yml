@@ -37,8 +37,5 @@ jobs:
           uv pip install -e ".[graphs,test,benchmarks]"
       - name: Set up the sandbox and test it (same as implement.yml)
         run: |
-          sudo apt-get update -q
-          sudo apt-get install -y -q bubblewrap
-          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0 || true
-          sudo install -o root -g root -m 755 .github/agent/sbx /usr/local/bin/sbx
+          .github/agent/sbx-setup.sh
           .github/agent/sbx-selftest.sh /usr/local/bin/sbx

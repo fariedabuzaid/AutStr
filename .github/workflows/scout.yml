@@ -69,6 +69,7 @@ jobs:
             --model ${{ inputs.model || 'claude-sonnet-5-5' }}
             --max-turns 120
             --permission-mode default
+            --setting-sources user
             --allowedTools "Read,Glob,Grep,WebSearch,WebFetch,Bash(gh issue list:*),Bash(gh issue view:*),Bash(gh issue create:*)"
           prompt: |
             You are the scout of the repository ${{ github.repository }}, a library of

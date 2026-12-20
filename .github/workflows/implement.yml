@@ -87,14 +87,11 @@ jobs:
           uv pip install -e ".[graphs,test,benchmarks]"
 
       - name: Set up the sandbox and test it
-        # Ubuntu 24.04+ restricts unprivileged user namespaces through AppArmor;
-        # bwrap needs them. sbx is installed root-owned outside the workspace,
-        # so neither the agent nor its code can change it.
+        # sbx and its configuration (workspace path, read-only binds) are
+        # installed root-owned outside the workspace, derived now, before the
+        # agent runs; neither the agent nor its code can change them.
         run: |
-          sudo apt-get update -q
-          sudo apt-get install -y -q bubblewrap
-          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0 || true
-          sudo install -o root -g root -m 755 .github/agent/sbx /usr/local/bin/sbx
+          .github/agent/sbx-setup.sh
           .github/agent/sbx-selftest.sh /usr/local/bin/sbx
 
       - name: Collect the approved proposal
@@ -145,6 +142,7 @@ jobs:
             --model ${{ inputs.model || 'claude-sonnet-5-5' }}
             --max-turns 250
             --permission-mode default
+            --setting-sources user
             --allowedTools "Read,Glob,Grep,Edit(*),WebSearch,WebFetch,Bash(sbx *)"
           prompt: |
             You are the implementation agent of the repository ${{ github.repository }},
@@ -194,8 +192,12 @@ jobs:
 
       - name: Package the result
         run: |
-          test -s .agent/pr_body.md || { echo "::error::the agent wrote no PR description"; exit 1; }
-          cp .agent/pr_body.md "$RUNNER_TEMP/pr_body.md"
+          # The agent could have replaced .agent or the description by a symlink
+          # to a host file; accept only a regular file in a real directory.
+          if [ -L .agent ] || [ ! -d .agent ] || [ -L .agent/pr_body.md ] || [ ! -f .agent/pr_body.md ] || [ ! -s .agent/pr_body.md ]; then
+            echo "::error::no PR description, or .agent/pr_body.md is not a regular file"; exit 1
+          fi
+          cp --no-dereference .agent/pr_body.md "$RUNNER_TEMP/pr_body.md"
           git add -A
           if git diff --cached --quiet; then echo "::error::the agent made no changes"; exit 1; fi
           git diff --cached --name-only --no-renames -z | python3 -I -c 'import re, sys; bad = [p for p in sys.stdin.buffer.read().decode("utf-8", "surrogateescape").split("\0") if re.match(r"\.github/|pyproject\.toml$|uv\.lock$|poetry\.lock$", p)]; print(*bad, sep="\n"); sys.exit(1 if bad else 0)' \

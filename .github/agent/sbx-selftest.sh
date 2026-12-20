@@ -48,6 +48,23 @@ check "venv python imports autstr"          "python -c 'import autstr, numpy'"
 check "pytest runs"                         "python -m pytest -q -p no:cacheprovider tests/test_exmod.py"
 check "git diff works (read-only .git)"     "git diff --stat >/dev/null"
 
+# Regression checks for the review of #55: the sandboxed code must not be
+# able to widen the next call's view by re-pointing the venv, and sbx must not
+# take the workspace from the caller's directory.
+if [ -L .venv/bin/python ] || [ -e .venv/bin/python ]; then
+  "$SBX" 'mv .venv/bin/python .venv/bin/python.sbx-bak && ln -s "$PWD" .venv/bin/python' >/dev/null 2>&1
+  check "re-pointed venv python does not expose the home dir" \
+        "! ls -A '$HOME/.claude' '$HOME/.config' '${RUNNER_TEMP:-/nonexistent}' 2>/dev/null | grep -q ."
+  "$SBX" 'rm -f .venv/bin/python && mv .venv/bin/python.sbx-bak .venv/bin/python' >/dev/null 2>&1
+fi
+ws_expected="$(pwd -P)"
+if out=$(cd / && "$SBX" pwd 2>&1) && [ "$out" = "$ws_expected" ]; then
+  echo "ok    workspace comes from /etc/sbx, not the caller's directory"
+else
+  echo "FAIL  workspace comes from /etc/sbx, not the caller's directory: $out"; fails=$((fails + 1))
+fi
+check "venv python works again after the restore" "python -c 'import autstr'"
+
 echo
 if [ "$fails" -gt 0 ]; then
   echo "$fails sandbox check(s) failed"
