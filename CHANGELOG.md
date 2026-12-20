@@ -11,6 +11,14 @@ algorithm engineering — see the [README](https://github.com/fariedabuzaid/AutS
 
 ## Unreleased
 
+### Fixed
+
+- Tuple letters are unambiguous (#65): a single-tape element whose letters are
+  themselves tuples (`interpret(..., dimension=k)`, `IntegerGrid(k)`) is no
+  longer read as several tapes. `utils.misc.Convolution` marks a convolution
+  position, `symbol_components` decides by arity, and `to_tree_presentation`
+  now works over product alphabets (`fresh_marker` picks a tuple marker).
+
 ### Added
 
 - **Word-to-tree transfer — `autstr.transfer`**: `to_tree_presentation(p)`
