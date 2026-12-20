@@ -30,6 +30,15 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y graphviz
+          # Ubuntu 26.04 split the layout engines into separate plugin
+          # packages and `graphviz` pulls in only dot; the graphs notebook
+          # uses neato. Install every layout plugin package there is, then
+          # re-register plugins and fail early if neato still does not work.
+          plugins=$(apt-cache search --names-only '^libgvplugin-.*layout' | cut -d' ' -f1)
+          echo "layout plugins: $plugins"
+          [ -z "$plugins" ] || sudo apt-get install -y $plugins
+          sudo dot -c
+          echo 'graph { a -- b }' | neato -Tplain
 
       - name: Install the package and the documentation toolchain
         run: |

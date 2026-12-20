@@ -394,7 +394,16 @@ class AutomaticPresentation(DeferredRelations):
 
             if len(free_vars) > 1:
                 domain = self._domain_product(len(free_vars) - 1)
-                result = projection(dfa_rec, pos).minimize().complement().minimize().intersection(domain).minimize()
+                # Projecting the variable out can leave trailing padding: a
+                # counterexample y longer than the other tapes makes the
+                # projection accept x+padding but not the canonical word x.
+                # Normalize as the `exists` branch does before complementing;
+                # otherwise the complement accepts x and `all` holds wrongly
+                # whenever every counterexample has a longer encoding.
+                projected = projection(dfa_rec, pos).minimize()
+                projected = pad(unpad(projected, self.padding_symbol).minimize(),
+                                self.padding_symbol).minimize()
+                result = projected.complement().minimize().intersection(domain).minimize()
             else:
                 # A sentence collapses to the all/none marker, which must carry
                 # this structure's alphabet: an enclosing connective intersects
