@@ -424,7 +424,13 @@ class AutomaticPresentation(DeferredRelations):
 
             if len(free_vars) > 1:
                 domain = self._domain_product(len(free_vars) - 1)
-                result = projection(dfa_rec, pos).minimize().complement().minimize().intersection(domain).minimize()
+                # projecting a longer tape out leaves trailing padding on the
+                # rest; strip it before complementing (as `exists` does), or
+                # the complement accepts the unpadded word of such a tuple
+                projected = projection(dfa_rec, pos).minimize()
+                projected = pad(unpad(projected, self.padding_symbol).minimize(),
+                                self.padding_symbol).minimize()
+                result = projected.complement().minimize().intersection(domain).minimize()
             else:
                 # A sentence collapses to the all/none marker, which must carry
                 # this structure's alphabet: an enclosing connective intersects
