@@ -21,6 +21,9 @@ algorithm engineering — see the [README](https://github.com/fariedabuzaid/AutS
 
 ### Fixed
 
+- `update` and temporary relations (`check_updated`, `evaluate(updates=...)`)
+  build the deferred relations their formulas mention, on both engines; before,
+  a formula over a still-deferred relation raised `KeyError`.
 - Tuple letters are unambiguous (#65): a single-tape element whose letters are
   themselves tuples (`interpret(..., dimension=k)`, `IntegerGrid(k)`) is no
   longer read as several tapes. `utils.misc.Convolution` marks a convolution

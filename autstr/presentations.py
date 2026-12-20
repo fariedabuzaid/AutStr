@@ -250,6 +250,7 @@ class AutomaticPresentation(DeferredRelations):
                 self.automata[key] = self._prepare_automaton(kwargs[key])
             elif isinstance(kwargs[key], str):
                 query = optimize_query(logic.Expression.fromstring(kwargs[key]))
+                self._materialize_for(query)  # deferred relations it mentions
                 self.automata[key] = self._prepare_automaton(self._build_automaton(query))
 
     def _prepare_automaton(self, dfa: SparseDFA) -> SparseDFA:
@@ -354,6 +355,7 @@ class AutomaticPresentation(DeferredRelations):
                 continue
             if isinstance(updates[key], str):
                 query = optimize_query(logic.Expression.fromstring(updates[key]))
+                self._materialize_for(query)  # deferred relations it mentions
                 updates[key] = self._prepare_automaton(self._build_automaton(query))
             else:
                 updates[key] = self._prepare_automaton(updates[key])

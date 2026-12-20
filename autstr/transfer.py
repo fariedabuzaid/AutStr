@@ -206,8 +206,23 @@ def to_tree_presentation(presentation: AutomaticPresentation,
                                      padding_symbol=padding,
                                      enforce_consistency=False)
     if lazy:
-        def converter(name):
-            return lambda: from_string_dfa(presentation.relation(name),
-                                           marker=marker, alphabet=alphabet)
-        result._declare_deferred({name: converter(name) for name in lazy})
+        result._declare_deferred({
+            name: _DeferredConversion(presentation, name, marker,
+                                      frozenset(alphabet))
+            for name in lazy})
     return result
+
+
+class _DeferredConversion:
+    """The deferred definition of a transferred relation: builds the source
+    relation if need be and converts it. A module-level class rather than a
+    closure, so a transferred presentation pickles whenever its source does
+    (before or after `materialize`)."""
+
+    def __init__(self, source, name, marker, alphabet):
+        self.source, self.name = source, name
+        self.marker, self.alphabet = marker, alphabet
+
+    def __call__(self):
+        return from_string_dfa(self.source.relation(self.name),
+                               marker=self.marker, alphabet=set(self.alphabet))
