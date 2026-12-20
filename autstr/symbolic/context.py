@@ -245,6 +245,30 @@ class SymbolicContext:
             label='exinf witness')
         return E.Exists(self, [node.variable], body_atom & witness_atom)
 
+    def _expand_exmod(self, node: E.ExMod) -> E.Formula:
+        """Replace :math:`\\exists^{(r,m)} x.\\varphi` by the automaton the
+        backend builds from the body's compiled automaton: the counting
+        quantifier is not first-order, so the body is materialized first."""
+        body = node.body
+        if node.variable not in body.variables():
+            raise SymbolicSymbolError(
+                f"exmod variable {node.variable!r} is not free in the body")
+        compiled = self.evaluate(body)
+        position = compiled.variables.index(node.variable)
+        dfa = self.backend.exmod_automaton(compiled.dfa, position,
+                                           node.r, node.m)
+        others = [v for v in compiled.variables if v != node.variable]
+        if not others:
+            # A sentence: the automaton is the all/none marker, which cannot
+            # be applied to zero arguments. Quantify the (already registered)
+            # bound variable over it instead -- true iff the marker is
+            # non-empty.
+            marker = E.DfaAtom(self, dfa, [self.var(node.variable)],
+                               label=f'exmod({node.r},{node.m})', prepared=True)
+            return E.Exists(self, [node.variable], marker)
+        return E.DfaAtom(self, dfa, [self.var(v) for v in others],
+                         label=f'exmod({node.r},{node.m})', prepared=True)
+
     # ------------------------------------------------------------------
     # evaluation
     # ------------------------------------------------------------------
@@ -268,8 +292,15 @@ class SymbolicContext:
 
     def check(self, formula: E.Formula) -> bool:
         """True if the formula is satisfiable over the structure -- free
-        variables read as existentially quantified."""
-        return not self.evaluate(formula).is_empty()
+        variables read as existentially quantified.
+
+        On a single structure a leading block of same-kind quantifiers is not
+        projected away: one emptiness test of the matrix's automaton replaces
+        it (see `autstr.utils.logic.leading_block_query`)."""
+        compiler = Compiler(self)
+        expression, _ = compiler.compile(formula)
+        return self.backend.check(expression, compiler.updates,
+                                  compiler.prepared)
 
     # ------------------------------------------------------------------
     # member-level evaluation (uniformly automatic classes)

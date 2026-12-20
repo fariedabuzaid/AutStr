@@ -1,0 +1,31 @@
+# Citation metadata. GitHub shows a "Cite this repository" button for it, and
+# Zenodo takes title, authors and license from it for every release.
+# `version` and `date-released` are set by the release pipeline
+# (.github/workflows/prepare-release.yml); do not edit them by hand.
+cff-version: 1.2.0
+message: "If you use AutStr in your research, please cite it as below."
+type: software
+title: "AutStr: computing with automatic structures in Python"
+abstract: >-
+  AutStr represents infinite structures (arithmetics, rationals, whole classes
+  of finite graphs and groups) as word- and tree-automatic presentations and
+  decides first-order and monadic second-order queries over them.
+authors:
+  - family-names: "Abu Zaid"
+    given-names: "Faried"
+    orcid: "https://orcid.org/0009-0007-2565-5280"
+license: AGPL-3.0-only
+repository-code: "https://github.com/fariedabuzaid/AutStr"
+url: "https://pypi.org/project/autstr/"
+identifiers:
+  - type: doi
+    value: 10.5281/zenodo.25446089
+    description: "Concept DOI: all versions; resolves to the latest release"
+keywords:
+  - automatic structures
+  - automata
+  - model theory
+  - decision procedures
+  - first-order logic
+version: 4.1.0
+date-released: 2026-12-20

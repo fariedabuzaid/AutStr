@@ -823,81 +823,187 @@ def tree_automaton(tree, base_alphabet, symbol_arity: int = 1
         acc, symbol_arity, set(base_alphabet))
 
 
-def string_chain(word):
+def string_chain(word, marker=None):
     """Embed a word as a unary left-spine tree: the first letter labels the
     root, each next letter its left child. Chain convolution then aligns
     positions from the root and pads at the bottom — exactly the string
-    convolution convention."""
-    from autstr.sparse_tree_automata import Tree
+    convolution convention.
+
+    :param word: a sequence of letters.
+    :param marker: if given, a letter outside the word's alphabet that labels
+        an extra root above the chain, so that the empty word becomes the
+        single marker node. Without a marker the empty word has no tree and
+        raises `ValueError`.
+    """
     node = None
     for letter in reversed(list(word)):
         node = Tree(letter, node, None)
+    if marker is not None:
+        return Tree(marker, node, None)
     if node is None:
         raise ValueError("cannot embed the empty word as a tree")
     return node
 
 
-def from_string_dfa(dfa) -> SparseTreeAutomaton:
+def string_chain_word(tree, marker=None) -> list:
+    """Inverse of `string_chain`: the word of a (marked) chain tree.
+
+    :raises ValueError: if the tree is not a left-spine chain, or its root is
+        not the marker (or is, without one having been asked for).
+    """
+    node = tree
+    if marker is not None:
+        if node is None or node.label != marker:
+            raise ValueError("a marked chain must start at the marker")
+        if node.right is not None:
+            raise ValueError("a marked chain has no right children")
+        node = node.left
+    word = []
+    while node is not None:
+        if node.right is not None:
+            raise ValueError("a chain has no right children")
+        if marker is not None and node.label == marker:
+            raise ValueError("the marker occurs below the root")
+        word.append(node.label)
+        node = node.left
+    return word
+
+
+def from_string_dfa(dfa, marker=None, alphabet=None) -> SparseTreeAutomaton:
     """Embed a string DFA's language as chain trees (see `string_chain`).
 
     A bottom-up run reads the chain from the last letter to the first, so
     this is the reversal-determinization of the DFA: the tree state after a
-    suffix v is the set {p : reading v from p reaches acceptance}, computed
-    with pre-images over a dense next-state table (validation-scale sizes).
-    The root accepts iff the DFA's start state lies in the set."""
+    suffix v is the set {p : reading v from p reaches acceptance}. The root
+    accepts iff the DFA's start state lies in the set (the construction behind
+    "word-automatic implies tree-automatic", Blumensath and Grädel,
+    *Automatic structures*, LICS 2000, where a word is read as a unary tree).
+
+    The pre-image of a set T of DFA states is computed on the transition
+    diagrams, never on a dense next-state table: each state's diagram has its
+    terminals relabelled by "lies in T" and the per-state diagrams are united,
+    so a symbol class is handled once however many symbols it contains. The
+    sets of the accumulators are temporary; only completed pre-images that
+    some transition actually reaches become tree states.
+
+    :param dfa: a `SparseDFA` over convolution letters.
+    :param marker: if given, a fresh letter that labels an extra root above
+        the chain (see `string_chain`), so that the empty word is the single
+        marker node and the embedding is total. The root is a dedicated
+        accepting state, so the marker costs one state. The marker must lie
+        outside the alphabet; to keep `SparseTreeAutomaton.accepts` padding
+        with the right letter (it pads with the alphabet's first letter) it
+        must also not sort before the padding letter.
+    :param alphabet: the base alphabet of the result (marker excluded), if it
+        is wider than the DFA's, so that several automata share one alphabet.
+    :return: a `SparseTreeAutomaton` whose symbol arity is the DFA's. Letters
+        may be tuples (product alphabets).
+    """
     n = dfa.num_states
-    S = dfa.num_symbols
-    table = dfa.dense_next()                     # validation-scale sizes
+    arity = dfa.symbol_arity
+    store = dfa.store
+    old_letters = sorted(dfa.base_alphabet_frozen)
+    target = set(alphabet) if alphabet is not None else set(old_letters)
+    if not set(old_letters) <= target:
+        raise ValueError("alphabet must contain the DFA's alphabet")
+    if marker is not None:
+        if marker in target:
+            raise ValueError(f"marker {marker!r} is already a letter")
+        target.add(marker)
+    new_letters = sorted(target)
+    new_m = len(new_letters)
+    new_bits = num_bits(new_m)
+    recode = new_letters != old_letters
+    position = {letter: i for i, letter in enumerate(new_letters)}
+    digit_map = [position[letter] for letter in old_letters]
 
-    accepting = np.asarray(dfa.is_accepting, dtype=bool)
+    DEAD = 0
+    ROOT = 1 if marker is not None else None
+    # state_masks[s]: the tree state s as a bitmask of DFA states
+    state_masks: List[int] = [0] + ([-1] if marker is not None else [])
+    ids: Dict[int, int] = {0: DEAD}
+    default_node = store.const(DEAD, arity, new_m, new_bits)
+    marker_assignment = None
+    if marker is not None:
+        marker_assignment = _symbol_assignment(
+            encode_symbol((marker,) * arity, frozenset(new_letters)),
+            arity, new_m, new_bits)
 
-    def pre_sets(subset: FrozenSet[int]):
-        member = np.zeros(n, dtype=bool)
-        member[list(subset)] = True
-        in_t = member[table]                     # (n, S)
-        return [frozenset(np.flatnonzero(in_t[:, a]).tolist())
-                for a in range(S)]
+    nodes = dfa.nodes.tolist()
+    reaches = [store.terminals(node) for node in nodes]
+    final_mask = sum(1 << q for q in np.flatnonzero(dfa.is_accepting).tolist())
+    start = dfa.start_state
 
-    ids: Dict[FrozenSet[int], int] = {}
-    order: List[FrozenSet[int]] = []
+    def preimages(mask: int):
+        """The diagram of symbol -> {p : delta(p, symbol) in mask}, its
+        terminals temporary set ids, with the table of their masks."""
+        set_masks = [0]
+        set_ids = {0: 0}
 
-    def get_id(fs):
-        if fs not in ids:
-            ids[fs] = len(order)
-            order.append(fs)
-        return ids[fs]
+        def intern(m: int) -> int:
+            sid = set_ids.get(m)
+            if sid is None:
+                sid = set_ids[m] = len(set_masks)
+                set_masks.append(m)
+            return sid
 
-    dead = get_id(frozenset())                   # the default sink
-    f_set = frozenset(np.flatnonzero(accepting).tolist())
+        def union(a: int, b: int) -> int:
+            return NONE if a < 0 or b < 0 else intern(set_masks[a]
+                                                      | set_masks[b])
 
-    triples = []
-    frontier = [None]                            # None encodes the leaf case
-    processed = set()
+        shared: Dict[int, int] = {}
+        result = None
+        for p in range(n):
+            if not any(mask >> t & 1 for t in reaches[p]):
+                continue
+            single = intern(1 << p)
+            part = store.apply1(
+                nodes[p], lambda t, s=single: s if mask >> t & 1 else 0, {})
+            result = part if result is None \
+                else store.apply2(result, part, union, shared)
+        return result, set_masks
+
+    pairs: List[Tuple[Optional[int], int]] = []
+    frontier: List[Optional[int]] = [None]       # None: the leaf case
     while frontier:
         current = frontier.pop()
-        if current in processed:
-            continue
-        processed.add(current)
-        base_set = f_set if current is None else order[current]
-        for a, pre in enumerate(pre_sets(base_set)):
-            if not pre:
-                continue                         # empty set == dead default
-            before = len(order)
-            tid = get_id(pre)
-            if len(order) > before:
-                frontier.append(tid)
-            child = -1 if current is None else current
-            triples.append((child, a, tid))
+        mask = final_mask if current is None else state_masks[current]
+        diagram, set_masks = preimages(mask)
+        if diagram is None:
+            node = default_node
+        else:
+            mapping = {0: DEAD}
+            for sid in store.terminals(diagram):
+                if sid in mapping:
+                    continue
+                completed = set_masks[sid]
+                tid = ids.get(completed)
+                if tid is None:                  # a completed pre-image
+                    tid = ids[completed] = len(state_masks)
+                    state_masks.append(completed)
+                    frontier.append(tid)
+                mapping[sid] = tid
+            node = store.apply1(diagram, mapping.__getitem__, {})
+            if recode:
+                node = store.recode_letters(node, arity, dfa.m, dfa.bits,
+                                            new_m, new_bits, digit_map, DEAD)
+        if marker is not None and mask >> start & 1:
+            node = store.set_path(node, marker_assignment, ROOT)
+        if node != default_node:
+            pairs.append((current, node))
 
-    num_states = len(order)
+    num_states = len(state_masks)
     BOT = num_states
-    exc = sorted((BOT if c < 0 else c, BOT, a, t) for c, a, t in triples)
-    is_acc = [dfa.start_state in fs for fs in order]
+    keys = [(BOT if c is None else c) * (BOT + 1) + BOT for c, _ in pairs]
+    if marker is not None:
+        is_acc = [s == ROOT for s in range(num_states)]
+    else:
+        is_acc = [m >> start & 1 == 1 for m in state_masks]
     return SparseTreeAutomaton(
-        num_states, dead,
-        [e[0] for e in exc], [e[1] for e in exc],
-        [e[2] for e in exc], [e[3] for e in exc],
-        is_acc, dfa.symbol_arity, dfa.base_alphabet)
+        num_states, DEAD, is_accepting=is_acc, symbol_arity=arity,
+        base_alphabet=set(new_letters),
+        pair_keys=np.array(keys, dtype=np.int64),
+        pair_nodes=np.array([node for _, node in pairs], dtype=np.int64))
 
 
 # ====================================================================

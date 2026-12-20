@@ -9,6 +9,82 @@ algorithm engineering — see the [README](https://github.com/fariedabuzaid/AutS
 
 ---
 
+## v4.1.0 — December 2026
+
+**New ground and a faster `check`.** This release adds the word-to-tree
+transfer, so any word presentation can be queried on the tree engine, the
+automatic linear orders (ℚ, ω*, ζ) and the modulo-counting quantifier on the
+word engine. Sentences with a leading quantifier block are decided by one
+emptiness test, and two bugs around deferred relations and tuple letters are
+fixed. Existing code keeps working unchanged.
+
+### Added
+
+- **Word-to-tree transfer — `autstr.transfer`**: `to_tree_presentation(p)`
+  turns any `AutomaticPresentation` into an isomorphic
+  `TreeAutomaticPresentation`, so word presentations (arithmetics, MSO0,
+  groups, ...) can be queried on the tree engine and combined with tree-only
+  structures. A word is the left-spine chain below a fresh *marker* root, so
+  the empty word (the empty set of MSO0, ...) is the single marker node and
+  the transfer is total; each automaton is reversal-determinized
+  (`from_string_dfa`), the marker costing one state. `MarkedChainCodec` and
+  `TransferredPresentation.default_signature()` carry element codecs over.
+  `fresh_marker` picks a marker that sorts after the padding symbol, because
+  `SparseTreeAutomaton.accepts` pads with the alphabet's first letter.
+  (Blumensath–Grädel 2000.)
+
+- **Automatic linear orders — `autstr.orders`**: `RationalOrder` ((ℚ, <) on the
+  words `{0,1}*·1` with the lexicographic order, a proper prefix being smaller;
+  codec to dyadic `Fraction`s), `OmegaStar` (ω*) and `Zeta` (ζ), with FO checks
+  for totality, density and endpoints. (Khoussainov–Minnes, arXiv:0809.3430.)
+
+- **Modulo-counting quantifier ∃^(r,m)** on the word engine:
+  `Formula.exmod(variable, r, m)` holds of the tuples for which the witnesses
+  of `variable` form a finite set of size ≡ r (mod m); infinite witness sets
+  never satisfy it, and `exmod(v, 0, 1)` is "finitely many". Built by a
+  counting subset construction (`autstr.utils.automata_tools.exmod_automaton`).
+  Tree engine and uniformly automatic classes raise `NotImplementedError`.
+  (Khoussainov–Rubin–Stephan 2004; Kuske–Lohrey 2006.)
+
+### Changed
+
+- **Faster `check` on sentences with a leading quantifier block.** On both
+  engines, `AutomaticPresentation.check`, `TreeAutomaticPresentation.check`
+  and the symbolic `Formula.check()` (single structures) now replace a maximal
+  leading block of ∃ (or of ∀, for sentences, via the negated matrix) by one
+  emptiness test of the matrix's automaton instead of one projection
+  (determinization) per quantifier. Answers are unchanged. New
+  `utils.logic.leading_block_query`, `check_updated` on both presentations,
+  `Backend.check`; new benchmark `benchmarks/leading_block_check.py`.
+  `check_member` and the class layer are untouched.
+- **`to_tree_presentation` keeps deferred relations deferred** (#66): a
+  relation the source presentation has not built yet is no longer built at
+  transfer time. It is registered as deferred on the `TransferredPresentation`
+  and converted with `from_string_dfa` when a query first mentions it (or on
+  `relation` / `materialize`). Answers are unchanged.
+- `from_string_dfa` works on the transition diagrams instead of a dense
+  next-state table, takes optional `marker` and `alphabet` arguments, and
+  interns only completed pre-images as states; `string_chain` takes a
+  `marker`, and `string_chain_word` inverts it. Results without a marker are
+  unchanged.
+- `docs/landscape.md`: §9 no longer lists the nonexistent `merge_letters` as a P1
+  transfer (now a `research` audit entry); the static-invariant/register-normalization
+  row is marked *(check)*/`research`; the ∃^∞ row cites Klimmer–Kuske–Pfau
+  (arXiv:2611.30944); the modulo-counting row has fuller references.
+
+### Fixed
+
+- `update` and temporary relations (`check_updated`, `evaluate(updates=...)`)
+  build the deferred relations their formulas mention, on both engines; before,
+  a formula over a still-deferred relation raised `KeyError`.
+- Tuple letters are unambiguous (#65): a single-tape element whose letters are
+  themselves tuples (`interpret(..., dimension=k)`, `IntegerGrid(k)`) is no
+  longer read as several tapes. `utils.misc.Convolution` marks a convolution
+  position, `symbol_components` decides by arity, and `to_tree_presentation`
+  now works over product alphabets (`fresh_marker` picks a tuple marker).
+
+---
+
 ## v4.0.1 — December 2026
 
 **A soundness fix. Please upgrade.** The word engine could answer

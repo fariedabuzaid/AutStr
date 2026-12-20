@@ -1,6 +1,6 @@
 import nltk
 from nltk.sem.logic import Expression, AllExpression, ExistsExpression, NegatedExpression, ApplicationExpression, AndExpression, OrExpression
-from typing import List
+from typing import List, Tuple
 
 
 def get_free_elementary_vars(phi: Expression) -> List[str]:
@@ -17,6 +17,34 @@ def get_free_elementary_vars(phi: Expression) -> List[str]:
     free_vars.sort()
 
     return free_vars
+
+def leading_block_query(phi: Expression) -> Tuple[Expression, bool]:
+    """Reduce model checking of ``phi`` to one emptiness test.
+
+    Peels the maximal leading block of same-kind quantifiers. A block of
+    existential quantifiers needs no projection: ``exists x1..xk psi`` holds
+    iff the automaton of ``psi`` (over the tapes x1..xk) is non-empty, and free
+    variables of ``phi`` are existentially closed anyway. A block of universal
+    quantifiers over a sentence is the dual: ``forall x1..xk psi`` holds iff
+    the automaton of ``not psi`` is empty. (With free variables outside a
+    universal block, existential closure does not commute with the block, so
+    ``phi`` is kept whole.) Own construction; no literature involved.
+
+    :param phi: the formula (simplified).
+    :returns: ``(query, expect_empty)``. ``phi`` holds iff the automaton of
+        ``query`` is empty (``expect_empty``) or non-empty (otherwise).
+    """
+    matrix = phi
+    if isinstance(phi, ExistsExpression):
+        while isinstance(matrix, ExistsExpression):
+            matrix = matrix.term
+        return matrix, False
+    if isinstance(phi, AllExpression) and not get_free_elementary_vars(phi):
+        while isinstance(matrix, AllExpression):
+            matrix = matrix.term
+        return matrix.negate().simplify(), True
+    return phi, False
+
 
 def optimize_query(query: Expression) -> Expression:
     """

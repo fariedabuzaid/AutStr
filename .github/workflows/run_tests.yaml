@@ -1,11 +1,32 @@
 name: run_tests
 
+# Two tiers (tests/conftest.py marks the slow tests):
+#   - pull requests run the fast tier, `-m "not slow"`, and no tests at all
+#     when a PR changes only documentation (Markdown, docs/, CITATION.cff);
+#   - pushes to dev and main, and manual runs, run the whole suite.
+# main only receives dev (release PRs use the checks of the dev commit), so
+# everything on main has passed the whole suite.
+#
+# The job always runs and always reports, even when it skips the tests: the
+# repository ruleset requires the checks `run_all_tests (3.11)` and
+# `run_all_tests (3.13)`, and a workflow skipped by a path filter would never
+# report them and block the PR.
+
 on:
   pull_request:
   push:
     branches:
       - 'main'
       - 'dev'
+  workflow_dispatch:
+
+concurrency:
+  # A new push to a PR cancels the run for the previous commit.
+  group: tests-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+permissions:
+  contents: read
 
 jobs:
   run_all_tests:
@@ -16,14 +37,36 @@ jobs:
         python-version: ['3.11', '3.13']
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0  # to compare a PR with its base
+
+      - name: Choose the tier
+        id: tier
+        env:
+          EVENT: ${{ github.event_name }}
+          BASE: ${{ github.event.pull_request.base.sha }}
+          HEAD: ${{ github.event.pull_request.head.sha }}
+        run: |
+          if [ "$EVENT" != "pull_request" ]; then
+            echo "tier=full" >> "$GITHUB_OUTPUT"; echo "Whole suite ($EVENT)."; exit 0
+          fi
+          changed=$(git diff --name-only "$BASE...$HEAD")
+          echo "$changed"
+          if [ -n "$changed" ] && ! grep -qvE '\.md$|^docs/|^CITATION\.cff$' <<< "$changed"; then
+            echo "tier=none" >> "$GITHUB_OUTPUT"; echo "Documentation only: no tests."
+          else
+            echo "tier=fast" >> "$GITHUB_OUTPUT"; echo "Fast tier."
+          fi
 
       - name: Install Python ${{ matrix.python-version }}
+        if: steps.tier.outputs.tier != 'none'
         uses: actions/setup-python@v5
         with:
           python-version: ${{ matrix.python-version }}
           cache: pip
 
       - name: Install the package and its test dependencies
+        if: steps.tier.outputs.tier != 'none'
         run: |
           python -m pip install --upgrade pip
           pip install -e ".[graphs,test]"
@@ -32,4 +75,12 @@ jobs:
         # -n auto: one worker per core. The tests are independent and
         # CPU-bound, so this divides wall time; the floor is the slowest
         # single test (see `--durations`).
-        run: pytest -q -n auto
+        if: steps.tier.outputs.tier != 'none'
+        env:
+          TIER: ${{ steps.tier.outputs.tier }}
+        run: |
+          if [ "$TIER" = fast ]; then
+            pytest -q -n auto -m "not slow" --durations=10
+          else
+            pytest -q -n auto --durations=10
+          fi

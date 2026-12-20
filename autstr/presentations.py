@@ -4,8 +4,11 @@ from typing import Dict, Optional, Union, List
 from autstr.sparse_automata import SparseDFA, SparseDFASerializer
 from autstr.utils.automata_tools import pad, unpad, projection, expand, stack
 from autstr.utils.automata_tools import zero, one  
-from autstr.utils.logic import get_free_elementary_vars, optimize_query
+from autstr.utils.logic import (
+    get_free_elementary_vars, leading_block_query, optimize_query,
+)
 
+from contextlib import contextmanager
 import json
 import re
 import struct
@@ -247,6 +250,7 @@ class AutomaticPresentation(DeferredRelations):
                 self.automata[key] = self._prepare_automaton(kwargs[key])
             elif isinstance(kwargs[key], str):
                 query = optimize_query(logic.Expression.fromstring(kwargs[key]))
+                self._materialize_for(query)  # deferred relations it mentions
                 self.automata[key] = self._prepare_automaton(self._build_automaton(query))
 
     def _prepare_automaton(self, dfa: SparseDFA) -> SparseDFA:
@@ -310,7 +314,60 @@ class AutomaticPresentation(DeferredRelations):
             phi = logic.Expression.fromstring(phi)
         phi = phi.simplify()
         self._materialize_for(phi)
-        return not self._build_automaton(phi).is_empty()
+        return self._check_simplified(phi)
+
+    def _check_simplified(self, phi: logic.Expression) -> bool:
+        """Truth of a simplified formula as one emptiness test: a leading block
+        of same-kind quantifiers is not projected away (see
+        `autstr.utils.logic.leading_block_query`)."""
+        query, expect_empty = leading_block_query(phi)
+        return self._build_automaton(query).is_empty() == expect_empty
+
+    def check_updated(self, phi: logic.Expression,
+                      updates: Optional[Dict[str, Union[SparseDFA, str]]] = None,
+                      prepared_updates: Optional[Dict[str, SparseDFA]] = None
+                      ) -> bool:
+        """`check` with temporarily updated relations, as in `evaluate`; used by
+        the symbolic layer. Only the emptiness of the automaton is needed, so
+        no result automaton is built for a leading quantifier block."""
+        phi = optimize_query(phi).simplify()
+        self._materialize_for(phi)
+        with self._temporary_relations(updates, prepared_updates):
+            return self._check_simplified(phi)
+
+    @contextmanager
+    def _temporary_relations(self, updates, prepared_updates):
+        """Install `updates` / `prepared_updates` for the duration of a query
+        (see `evaluate` for their meaning)."""
+        updates = dict(updates) if updates else None
+        if prepared_updates:
+            updates = dict(updates or {})
+            for key, dfa in prepared_updates.items():
+                updates[key] = pad(dfa, self.padding_symbol).minimize()
+            prepared = set(prepared_updates)
+        else:
+            prepared = set()
+        if updates is None:
+            yield
+            return
+        for key in updates:
+            if key in prepared:
+                continue
+            if isinstance(updates[key], str):
+                query = optimize_query(logic.Expression.fromstring(updates[key]))
+                self._materialize_for(query)  # deferred relations it mentions
+                updates[key] = self._prepare_automaton(self._build_automaton(query))
+            else:
+                updates[key] = self._prepare_automaton(updates[key])
+        automata_backup = self.automata
+        self.automata = dict(self.automata, **updates)
+        try:
+            yield
+        finally:
+            # Restore even if the build raises: otherwise a failed query would
+            # leave the spliced relations installed, and every later
+            # evaluation would silently answer against them.
+            self.automata = automata_backup
 
     def evaluate(self, phi: Union[str, logic.Expression],
                  updates: Optional[Dict[str, Union[SparseDFA, str]]] = None,
@@ -330,37 +387,12 @@ class AutomaticPresentation(DeferredRelations):
             phi = logic.Expression.fromstring(phi)
         phi = optimize_query(phi)
         self._materialize_for(phi)
-        if prepared_updates:
-            updates = dict(updates or {})
-            for key, dfa in prepared_updates.items():
-                updates[key] = pad(dfa, self.padding_symbol).minimize()
-            prepared = set(prepared_updates)
-        else:
-            prepared = set()
-        if updates is not None:
-            for key in updates:
-                if key in prepared:
-                    continue
-                if isinstance(updates[key], str):
-                    query = optimize_query(logic.Expression.fromstring(updates[key]))
-                    updates[key] = self._prepare_automaton(self._build_automaton(query))
-                else:
-                    updates[key] = self._prepare_automaton(updates[key])
-            automata_backup = self.automata
-            self.automata = dict(self.automata, **updates)
-
-        try:
+        with self._temporary_relations(updates, prepared_updates):
             if len(get_free_elementary_vars(phi)) > 0:
                 dfa_phi = unpad(self._build_automaton(phi),
                                 self.padding_symbol).minimize()
             else:
                 dfa_phi = self._build_automaton(phi)
-        finally:
-            # Restore even if the build raises: otherwise a failed query would
-            # leave the spliced relations installed, and every later
-            # evaluation would silently answer against them.
-            if updates is not None:
-                self.automata = automata_backup
 
         return dfa_phi
 

@@ -9,7 +9,7 @@ from __future__ import annotations
 
 from typing import Dict, List, Optional, Sequence
 
-from autstr.utils.automata_tools import k_longer_automaton
+from autstr.utils.automata_tools import exmod_automaton, k_longer_automaton
 from autstr.sparse_tree_automata import Tree, convolve_trees, tree_to_arrays
 from autstr.utils.tree_automata_tools import (
     canonical as tree_canonical, iterate_trees, k_deeper_automaton,
@@ -19,7 +19,7 @@ from autstr.utils.automata_tools import (
     canonical, iterate_language, word_automaton,
 )
 from autstr.utils.logic import get_free_elementary_vars
-from autstr.utils.misc import decode_symbol
+from autstr.utils.misc import Convolution, decode_symbol
 
 
 class Backend:
@@ -40,11 +40,21 @@ class Backend:
         """Answer a query. Returns ``(dfa, tape names)``."""
         raise NotImplementedError
 
+    def check(self, expression, updates: Dict, prepared: Dict) -> bool:
+        """Whether the query is satisfiable (free variables existential).
+        Backends override this to skip building the full result automaton."""
+        dfa, _ = self.evaluate(expression, updates, prepared)
+        return not dfa.is_empty()
+
     def constant_automaton(self, word: Sequence):
         raise NotImplementedError
 
     def longer_witness_automaton(self, k: int, references: int):
         raise NotImplementedError
+
+    def exmod_automaton(self, dfa, position: int, r: int, m: int):
+        raise NotImplementedError(
+            "exmod is implemented on the word engine only")
 
     def accepts(self, dfa, values: Sequence, codec) -> bool:
         raise NotImplementedError
@@ -86,7 +96,7 @@ def _convolve(words: Sequence[Sequence], padding_symbol) -> List[tuple]:
     length = max((len(w) for w in words), default=0)
     for word in words:
         word.extend([padding_symbol] * (length - len(word)))
-    return [tuple(w[i] for w in words) for i in range(length)]
+    return [Convolution(w[i] for w in words) for i in range(length)]
 
 
 class StructureBackend(Backend):
@@ -114,6 +124,13 @@ class StructureBackend(Backend):
             prepared_updates=dict(prepared) if prepared else None)
         return dfa, get_free_elementary_vars(expression)
 
+    def check(self, expression, updates, prepared):
+        # Leading quantifier blocks collapse into one emptiness test.
+        return self.presentation.check_updated(
+            expression,
+            updates=dict(updates) if updates else None,
+            prepared_updates=dict(prepared) if prepared else None)
+
     def constant_automaton(self, word):
         return word_automaton(word, self.presentation.sigma,
                               self.presentation.padding_symbol)
@@ -121,6 +138,13 @@ class StructureBackend(Backend):
     def longer_witness_automaton(self, k, references):
         return k_longer_automaton(k, references, self.presentation.sigma,
                                   self.presentation.padding_symbol)
+
+    def exmod_automaton(self, dfa, position, r, m):
+        # A tuple outside the universe has no witnesses, hence "finitely many,
+        # zero mod m": restrict the remaining tapes to the universe.
+        counted = exmod_automaton(dfa, position, r, m,
+                                  self.presentation.padding_symbol)
+        return self.presentation._prepare_automaton(counted)
 
     def accepts(self, dfa, values, codec):
         if codec is None:
@@ -201,6 +225,12 @@ class TreeStructureBackend(Backend):
         sta = self.presentation.evaluate(
             expression, updates=combined or None)
         return sta, get_free_elementary_vars(expression)
+
+    def check(self, expression, updates, prepared):
+        combined = dict(updates or {})
+        combined.update(prepared or {})
+        return self.presentation.check_updated(expression,
+                                               updates=combined or None)
 
     def constant_automaton(self, tree):
         return tree_automaton(tree, self.presentation.base_alphabet)

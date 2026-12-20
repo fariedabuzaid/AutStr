@@ -161,10 +161,53 @@ decomposition (bounded tree-width) or a k-expression (bounded clique-width), and
 Skolem arithmetic (ℕ, ·) in `autstr.tree_arithmetic`, where a number
 is the tree of its prime exponents.
 
+`autstr.transfer.to_tree_presentation` carries any word presentation over to the
+tree engine (every word-automatic structure is tree-automatic): elements become
+chains below a marker root, so even the empty word survives. Relations the word
+presentation has not built yet stay deferred.
+
+```python
+from autstr.arithmetic import BuechiArithmeticZ
+from autstr.transfer import to_tree_presentation
+
+T = to_tree_presentation(BuechiArithmeticZ())
+T.check('exists x.(all y.(Lt(x,y)))')            # a least integer? — False
+```
+
 The {doc}`graphs <notebooks/graphs>` and {doc}`groups <notebooks/groups>`
 notebooks build these classes and query them; the
 {doc}`arithmetic & algebra notebook <notebooks/arithmetic_and_algebra>` covers the
 Boolean algebras, ℤ[1/p], and the MSO0 finite-powerset structure.
+
+## Linear orders and counting quantifiers
+
+`autstr.orders` presents three automatic linear orders on the word engine:
+(ℚ, <) as `RationalOrder` (the words `{0,1}*·1` in lexicographic order, a proper
+prefix being smaller), ω* as `OmegaStar`, and ζ as `Zeta`. First-order sentences
+decide their order-theoretic properties:
+
+```python
+from autstr.orders import RationalOrder
+
+Q = RationalOrder()
+Q.check('all x.(all y.(Lt(x,y) -> exists z.(Lt(x,z) and Lt(z,y))))')   # dense — True
+Q.check('exists x.(all y.(Lt(y,x) or Eq(x,y)))')                      # a greatest element? — False
+```
+
+Beside `exists`, `all` and `exinf`, a symbolic formula has a **modulo-counting
+quantifier**: `phi.exmod(v, r, m)` holds where the witnesses of `v` form a
+*finite* set whose size is ≡ r (mod m); `exmod(v, 0, 1)` is "finitely many".
+It is available on the word engine for single structures; the tree engine and
+classes raise `NotImplementedError`.
+
+```python
+from autstr.arithmetic import BuechiArithmeticZ
+
+Z = BuechiArithmeticZ().symbolic()
+a, b = Z.vars('a b')
+even = (a.gt(0) & a.lt(b)).exmod(a, 0, 2)   # an even number of a with 0 < a < b
+3 in even, 4 in even                        # (True, False)
+```
 
 ## Composing presentations
 
@@ -445,4 +488,6 @@ automaton can be serialized (diagrams and all) and reused forever.
 Around the diagrams the engine is batched NumPy: frontier-batched constructions,
 hashed partition refinement, and a subset construction that runs in a collectable
 scratch store. JAX is an optional accelerator used only for bulk word processing.
-```
+A sentence that starts with a block of existential quantifiers (or universal ones,
+via the negated matrix) is decided by one emptiness test of the matrix's automaton,
+without a determinization per quantifier.
