@@ -13,6 +13,11 @@ algorithm engineering — see the [README](https://github.com/fariedabuzaid/AutS
 
 ### Added
 
+- **Automatic linear orders — `autstr.orders`**: `RationalOrder` ((ℚ, <) on the
+  words `{0,1}*·1` with the lexicographic order, a proper prefix being smaller;
+  codec to dyadic `Fraction`s), `OmegaStar` (ω*) and `Zeta` (ζ), with FO checks
+  for totality, density and endpoints. (Khoussainov–Minnes, arXiv:0809.3430.)
+
 - **Modulo-counting quantifier ∃^(r,m)** on the word engine:
   `Formula.exmod(variable, r, m)` holds of the tuples for which the witnesses
   of `variable` form a finite set of size ≡ r (mod m); infinite witness sets
@@ -23,6 +28,10 @@ algorithm engineering — see the [README](https://github.com/fariedabuzaid/AutS
 
 ### Changed
 
+- **Bug fix, word engine**: the universal quantifier `all` now strips the
+  trailing padding left by projecting a longer tape before complementing, as
+  `exists` already did. Before, e.g. `exists x.(all y.(not Lt(x,y)))` held in
+  Büchi arithmetic over ℤ (a "greatest integer").
 - `docs/landscape.md`: §9 no longer lists the nonexistent `merge_letters` as a P1
   transfer (now a `research` audit entry); the static-invariant/register-normalization
   row is marked *(check)*/`research`; the ∃^∞ row cites Klimmer–Kuske–Pfau
