@@ -9,6 +9,20 @@ algorithm engineering — see the [README](https://github.com/fariedabuzaid/AutS
 
 ---
 
+## Unreleased
+
+**Faster implicit tree evaluation.** `ImplicitTA.step` is now memoised in a
+bounded LRU cache (`memo_size` argument, module default
+`autstr.implicit.DEFAULT_TA_MEMO_SIZE = 4096` configurations per automaton;
+`None`/`0` disables it), so nested subset constructions no longer recompute
+the same configuration. Unhashable symbols or states bypass the cache, so
+existing user automata keep working. Results are unchanged. On the same
+machine `test_check_implicit_ring` drops from 319 s to 16 s (peak 83 MB to
+162 MB; an unbounded memo would peak at 861 MB) and
+`test_tree_multiplication_and_sentence_z4` from 80 s to 7 s.
+
+---
+
 ## v4.1.0 — December 2026
 
 **New ground and a faster `check`.** This release adds the word-to-tree
