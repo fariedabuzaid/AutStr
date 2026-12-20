@@ -1,0 +1,261 @@
+# Implementation agent: implements a proposal once a maintainer has added the
+# label `agent-ready` and pushes a branch for review. Agent work builds on and
+# targets `dev`; merging stays with the maintainer (MISSION.md, "Process").
+#
+# Two jobs, so that the agent never holds a token with write access:
+#   1. `implement` (read-only token): the agent edits the working tree and runs
+#      the tests; the result is uploaded as a patch.
+#   2. `publish` (write token, no agent): applies the patch, pushes a branch
+#      `agent/issue-<n>` and comments on the issue with a link that opens the
+#      PR. The maintainer opens the PR, so that CI runs the normal way (pushes
+#      and PRs made with GITHUB_TOKEN trigger no workflows).
+#
+# Authentication: the OAuth token of the maintainer's *private* Claude
+# subscription in the repository secret CLAUDE_CODE_OAUTH_TOKEN (see
+# scout.yml). Runs count against that subscription.
+name: Implementation agent
+
+on:
+  issues:
+    types: [labeled]
+  workflow_dispatch:
+    inputs:
+      issue:
+        description: "Issue number (must carry the label agent-ready)"
+        required: true
+      model:
+        description: "Claude model"
+        default: "claude-sonnet-5-5"
+      debug:
+        description: "Show the agent's full transcript in the log (public!)"
+        type: boolean
+        default: false
+
+concurrency:
+  group: implement-${{ github.event.issue.number || inputs.issue }}
+  cancel-in-progress: false
+
+env:
+  ISSUE: ${{ github.event.issue.number || inputs.issue }}
+  FORCE_COLOR: "1"
+
+jobs:
+  implement:
+    if: github.event_name == 'workflow_dispatch' || github.event.label.name == 'agent-ready'
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    outputs:
+      base_sha: ${{ steps.base.outputs.sha }}
+    permissions:
+      contents: read
+      issues: read
+      # No id-token: the explicit github_token input makes OIDC unnecessary,
+      # and an OIDC identity could be exchanged for a write-capable app token.
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: dev  # agent work builds on dev, never on main
+          persist-credentials: false
+
+      - name: Record the base commit
+        # The publish job checks out exactly this commit, so the patch applies
+        # to the tree the agent tested even if dev moves on in the meantime.
+        id: base
+        run: echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+
+      - name: Treat all files as plain bytes (no LFS filter)
+        run: echo '* -filter' >> .git/info/attributes
+
+      - uses: astral-sh/setup-uv@v6
+        with:
+          python-version: "3.12"
+          # No cache: the agent could poison it before the post-job upload, and
+          # issue-triggered runs write to the cache scope of the default branch.
+          enable-cache: false
+
+      - name: Install (package with graphs, test and benchmarks extras)
+        run: |
+          uv venv
+          uv pip install -e ".[graphs,test,benchmarks]"
+
+      - name: Collect the approved proposal
+        # Only the issue body and comments by the owner/collaborators reach the
+        # agent. For label-triggered runs, title and body come from the
+        # labeling event, so edits made after the approval are ignored.
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EVENT_NAME: ${{ github.event_name }}
+          EVENT_TITLE: ${{ github.event.issue.title }}
+          EVENT_BODY: ${{ github.event.issue.body }}
+        run: |
+          gh issue view "$ISSUE" --json number,title,body,labels,comments > "$RUNNER_TEMP/issue.json"
+          python3 - "$RUNNER_TEMP/issue.json" "$RUNNER_TEMP/task.md" <<'EOF'
+          import json, os, sys
+          issue = json.load(open(sys.argv[1]))
+          if os.environ["EVENT_NAME"] == "issues":
+              issue["title"] = os.environ["EVENT_TITLE"]
+              issue["body"] = os.environ["EVENT_BODY"]
+          labels = {label["name"] for label in issue["labels"]}
+          if "agent-ready" not in labels:
+              sys.exit(f"issue #{issue['number']} does not carry the label agent-ready")
+          trusted = {"OWNER", "MEMBER", "COLLABORATOR"}
+          kinds = sorted(l for l in labels if l.startswith("kind:"))
+          parts = [f"# Issue #{issue['number']}: {issue['title']}\n", f"Labels: {', '.join(kinds) or 'none'}\n", issue["body"] or ""]
+          for c in issue["comments"]:
+              if c.get("authorAssociation") in trusted:
+                  parts.append(f"\n\n---\n## Maintainer comment ({c['author']['login']}, {c['createdAt']})\n\n{c['body']}")
+          open(sys.argv[2], "w").write("\n".join(parts))
+          EOF
+          cat "$RUNNER_TEMP/task.md"
+
+      - uses: anthropics/claude-code-action@v1
+        with:
+          claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+          github_token: ${{ github.token }}
+          show_full_output: ${{ inputs.debug == true }}
+          # Blank the Actions runtime credentials for the agent's processes, so
+          # it cannot write cache entries or artifacts on its own.
+          settings: '{"env": {"ACTIONS_RUNTIME_TOKEN": "", "ACTIONS_CACHE_URL": "", "ACTIONS_RESULTS_URL": "", "ACTIONS_ID_TOKEN_REQUEST_TOKEN": "", "ACTIONS_ID_TOKEN_REQUEST_URL": ""}}'
+          claude_args: |
+            --model ${{ inputs.model || 'claude-sonnet-5-5' }}
+            --max-turns 250
+            --permission-mode default
+            --allowedTools "Read,Write,Edit,Glob,Grep,WebSearch,WebFetch,Bash(uv run --no-sync pytest:*),Bash(uv run --no-sync python:*),Bash(git status:*),Bash(git diff:*),Bash(git log:*),Bash(ls:*),Bash(timeout:*)"
+          prompt: |
+            You are the implementation agent of the repository ${{ github.repository }},
+            a library of word- and tree-automatic structures. A maintainer approved the
+            proposal in ${{ runner.temp }}/task.md for implementation. Maintainer comments
+            in that file refine or override the proposal; where they conflict, the latest
+            maintainer comment wins.
+
+            1. Read ${{ runner.temp }}/task.md, MISSION.md, docs/landscape.md and the parts
+               of autstr/, tests/ and benchmarks/ that the change touches. Reuse what
+               exists (engines, symbolic layer, composition, interpretations, codecs)
+               instead of duplicating it, and follow the style of the neighbouring
+               modules.
+            2. If the proposal cites a paper or book, read the source itself, not only the
+               abstract (arXiv HTML first, then the PDF). Check the statements the
+               implementation relies on. If the proposal and the source disagree, follow
+               the source and say so in the PR description. If you cannot access it, say so.
+            3. Implement the change so that it meets every acceptance criterion in
+               MISSION.md: tests against an independent reference (brute force on small
+               elements or members, defining laws, known values), docstrings with type hints
+               citing the source, a CHANGELOG.md entry under "Unreleased" (create that
+               section at the top if it is missing), and the status of the covered entries
+               in docs/landscape.md. For efficiency or transfer changes, run the relevant
+               benchmark in benchmarks/ (light profile) before and after and report the
+               numbers; results must stay identical. No new dependencies; do not touch
+               pyproject.toml, uv.lock, poetry.lock or .github/.
+            4. Run `uv run --no-sync pytest -q -n auto` until it passes. Keep new tests
+               deterministic and fast (seconds each).
+            5. Do not commit, push or open anything; a later step does that. Write the pull
+               request description to ${{ runner.temp }}/pr_body.md with these sections:
+               Summary (start with "Closes #${{ env.ISSUE }}."), What was implemented,
+               Source check (which statements you verified and where they are stated),
+               Correctness (the reference the tests check against), Benchmarks (numbers, or
+               why none apply), Word/tree parity (ported to the other engine, or why not),
+               Deviations from the proposal, Open questions for the maintainer.
+
+            Finish with a short summary of what you did.
+
+      - name: Package the result
+        run: |
+          test -s "$RUNNER_TEMP/pr_body.md" || { echo "::error::the agent wrote no PR description"; exit 1; }
+          git add -A
+          if git diff --cached --quiet; then echo "::error::the agent made no changes"; exit 1; fi
+          git diff --cached --name-only --no-renames -z | python3 -I -c 'import re, sys; bad = [p for p in sys.stdin.buffer.read().decode("utf-8", "surrogateescape").split("\0") if re.match(r"\.github/|pyproject\.toml$|uv\.lock$|poetry\.lock$", p)]; print(*bad, sep="\n"); sys.exit(1 if bad else 0)' \
+            || { echo "::error::the agent changed files it must not touch (listed above)"; exit 1; }
+          git diff --cached --stat
+          git diff --cached --binary > "$RUNNER_TEMP/agent.patch"
+          mkdir -p "$RUNNER_TEMP/out" && cp "$RUNNER_TEMP/agent.patch" "$RUNNER_TEMP/pr_body.md" "$RUNNER_TEMP/out/"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: agent-result
+          path: ${{ runner.temp }}/out/
+          retention-days: 7
+
+  publish:
+    needs: implement
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+      pull-requests: write  # only to update the description of an open PR
+      issues: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - name: Validate the base commit
+        env:
+          BASE_SHA: ${{ needs.implement.outputs.base_sha }}
+        run: '[[ "$BASE_SHA" =~ ^[0-9a-f]{40}$ ]] || { echo "::error::invalid base commit: $BASE_SHA"; exit 1; }'
+
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.implement.outputs.base_sha }}  # the commit the agent worked on (from dev)
+
+      - name: Treat all files as plain bytes (no LFS filter)
+        run: echo '* -filter' >> .git/info/attributes
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: agent-result
+          path: ${{ runner.temp }}/out
+
+      - name: Commit and push the branch
+        run: |
+          branch="agent/issue-$ISSUE"
+          title=$(gh issue view "$ISSUE" --json title -q .title | sed 's/^Proposal: *//')
+          git switch -c "$branch"
+          git apply --index "$RUNNER_TEMP/out/agent.patch"
+          # Check again here: the agent's runner could have altered the first check.
+          git diff --cached --name-only --no-renames -z | python3 -I -c 'import re, sys; bad = [p for p in sys.stdin.buffer.read().decode("utf-8", "surrogateescape").split("\0") if re.match(r"\.github/|pyproject\.toml$|uv\.lock$|poetry\.lock$", p)]; print(*bad, sep="\n"); sys.exit(1 if bad else 0)' \
+            || { echo "::error::the patch changes files the agent must not touch (listed above)"; exit 1; }
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit -m "$title (#$ISSUE)" -m "Implemented by the implementation agent (.github/workflows/implement.yml)."
+          git push --force origin "$branch"  # agent-owned branch; a rerun replaces it
+          printf '%s' "$title" > "$RUNNER_TEMP/title.txt"
+
+      - name: Hand over to the maintainer
+        # On a rerun with an open PR, the PR picks up the new commit and its
+        # description is updated. Pushes made with GITHUB_TOKEN trigger no
+        # workflows, and re-running old checks tests the old commit, so the
+        # maintainer closes and reopens the PR to run CI on the new head.
+        env:
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          REPO_URL: ${{ github.server_url }}/${{ github.repository }}
+        run: |
+          branch="agent/issue-$ISSUE"
+          pr=$(gh pr list --head "$branch" --state open --json url -q '.[0].url // empty')
+          if [ -n "$pr" ]; then
+            gh pr edit "$branch" --body-file "$RUNNER_TEMP/out/pr_body.md"
+            gh issue comment "$ISSUE" --body "The implementation agent updated \`$branch\` and the description of $pr. Close and reopen the PR to run CI on the new commit (pushes by Actions trigger no workflows, and re-running the old checks tests the old commit). Run: $RUN_URL"
+            exit 0
+          fi
+          python3 -I - "$RUNNER_TEMP/title.txt" "$RUNNER_TEMP/out/pr_body.md" "$RUNNER_TEMP/comment.md" <<'EOF'
+          import os, sys, urllib.parse
+          title = open(sys.argv[1]).read()
+          body = open(sys.argv[2]).read()
+          issue, branch = os.environ["ISSUE"], f"agent/issue-{os.environ['ISSUE']}"
+          def compare_url(link_body):
+              return (f"{os.environ['REPO_URL']}/compare/dev...{branch}?expand=1&"
+                      + urllib.parse.urlencode({"title": title, "body": link_body}, quote_via=urllib.parse.quote))
+          url = compare_url(body)
+          if len(url) > 6000:  # keep the complete URL well below browser/server limits
+              url = compare_url(f"Closes #{issue}.\n\nPaste the description from the implementation agent's comment on #{issue} here (copy button on the code block).")
+          if len(body) > 60000:  # GitHub comments are limited to 65536 characters
+              body = body[:60000] + "\n\n[truncated; full text in the run artifact]"
+          fence = "~~~~"
+          while fence in body:
+              fence += "~"
+          comment = (
+              f"The implementation agent pushed the branch `{branch}` ([run]({os.environ['RUN_URL']})).\n\n"
+              f"**[Open the pull request]({url})** (choose \"Create draft pull request\" if you want a draft). "
+              "CI starts when the PR is opened.\n\n"
+              "<details><summary>PR description written by the agent (raw Markdown, use the copy button)</summary>\n\n"
+              f"{fence}markdown\n{body}\n{fence}\n\n</details>\n")
+          open(sys.argv[3], "w").write(comment)
+          EOF
+          gh issue comment "$ISSUE" --body-file "$RUNNER_TEMP/comment.md"

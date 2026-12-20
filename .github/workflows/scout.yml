@@ -1,0 +1,136 @@
+# Scout: once a month, files a few `proposal` issues that extend AutStr along
+# MISSION.md: coverage of the established field (docs/landscape.md), new
+# literature, efficiency improvements and transfer of techniques between
+# modules. Runs on the 1st of each month and on demand.
+#
+# Authentication: an OAuth token of the maintainer's *private* Claude
+# subscription, created with `claude setup-token` and stored as the repository
+# secret CLAUDE_CODE_OAUTH_TOKEN. Runs count against that subscription.
+#
+# The scout reads and searches; it does not run code. Its only write access is
+# creating issues.
+name: Scout
+
+on:
+  schedule:
+    - cron: "0 5 1 * *"  # 1st of each month, 05:00 UTC
+  workflow_dispatch:
+    inputs:
+      max_issues:
+        description: "Maximum number of new proposal issues"
+        default: "4"
+      focus:
+        description: "Optional focus (e.g. 'transfer only', 'linear orders', 'engine algorithms')"
+        default: ""
+      model:
+        description: "Claude model"
+        default: "claude-sonnet-5-5"
+      debug:
+        description: "Show the agent's full transcript in the log (public!)"
+        type: boolean
+        default: false
+
+concurrency:
+  group: scout
+  cancel-in-progress: false
+
+jobs:
+  scout:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    permissions:
+      contents: read
+      issues: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: dev  # coverage map and code as they are now, not as of the last release
+          persist-credentials: false
+
+      - name: Ensure the labels exist
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh label create proposal         --color 5319e7 --description "Proposal (see MISSION.md)" 2>/dev/null || true
+          gh label create agent-ready      --color 0e8a16 --description "Approved: starts the implementation agent" 2>/dev/null || true
+          gh label create kind:coverage    --color c5def5 --description "Structure/class/result from docs/landscape.md" 2>/dev/null || true
+          gh label create kind:literature  --color c5def5 --description "Technique from recent literature" 2>/dev/null || true
+          gh label create kind:efficiency  --color c5def5 --description "Algorithmic or engineering speed-up" 2>/dev/null || true
+          gh label create kind:transfer    --color c5def5 --description "Transfer between modules / refactoring" 2>/dev/null || true
+          gh label create kind:landscape   --color c5def5 --description "Change to docs/landscape.md" 2>/dev/null || true
+
+      - uses: anthropics/claude-code-action@v1
+        with:
+          claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+          github_token: ${{ github.token }}
+          show_full_output: ${{ inputs.debug == true }}
+          settings: '{"env": {"GH_TOKEN": "${{ github.token }}"}}'
+          claude_args: |
+            --model ${{ inputs.model || 'claude-sonnet-5-5' }}
+            --max-turns 120
+            --permission-mode default
+            --allowedTools "Read,Glob,Grep,WebSearch,WebFetch,Bash(gh issue list:*),Bash(gh issue view:*),Bash(gh issue create:*)"
+          prompt: |
+            You are the scout of the repository ${{ github.repository }}, a library of
+            word- and tree-automatic structures.
+
+            1. Read MISSION.md, docs/landscape.md, the README, CHANGELOG.md and the module
+               docstrings under autstr/ to learn what the library contains and accepts.
+               Read benchmarks/README.md (and any *_report.md files in benchmarks/).
+
+            2. Collect candidates from four sources:
+               (a) Coverage: `open` entries of docs/landscape.md, P1 before P2 before P3,
+                   and gaps you find in the classic literature on automatic structures
+                   (Khoussainov–Nerode, Blumensath–Grädel, Rubin's and Bárány–Grädel–Rubin's
+                   surveys, Delhommé, Kuske–Lohrey, Khoussainov–Nies–Rubin–Stephan, Epstein
+                   et al. for automatic groups, Kharlampovich–Khoussainov–Miasnikov for
+                   Cayley-automatic groups).
+               (b) Literature: papers of the last 12 months on automatic structures,
+                   automatic groups and Cayley graphs, uniformly automatic classes,
+                   algorithmic meta-theorems with automata, automata algorithms
+                   (minimization, inclusion, determinization, BDDs, tree automata), and
+                   succinct or implicit representations of automata and definable sets
+                   (arXiv cs.LO, cs.FL, cs.DS, math.LO, math.GR; LICS, ICALP, STACS, CSL,
+                   MFCS, DLT, CIAA, CONCUR, TACAS, CAV).
+               (c) Transfer: read the code. Look for optimizations or techniques present in
+                   one module family and missing in another (for example the group classes
+                   in groups.py, tree_groups.py, cocycle_groups.py versus the graph classes
+                   in graphs.py, tree_graphs.py), features that exist only on the word or
+                   only on the tree engine, and duplicated code. Name files and functions.
+               (d) Efficiency: algorithmic improvements of the engine (sparse_automata,
+                   sparse_tree_automata, mtbdd, implicit, utils/) with an argument why they
+                   help on the existing benchmarks.
+               ${{ inputs.focus && format('Focus of this run, set by the maintainer: {0}', inputs.focus) || '' }}
+
+            3. Drop everything that MISSION.md puts out of scope (ω-automatic structures,
+               Kronecker graphs, ...) or that the library already implements. Check
+               duplicates against all existing issues, open and closed:
+               `gh issue list --state all --label proposal --limit 300` and searches with
+               `gh issue list --state all --search "<keywords>"`.
+
+            4. For every literature or coverage candidate you intend to file, read the
+               source itself, not only the abstract (arXiv HTML first, then the PDF).
+               Verify the statements the proposal relies on: the exact theorem or
+               construction, its assumptions, the encoding used, complexity bounds. Note
+               where each is stated. Entries marked *(check)* in docs/landscape.md were
+               seeded from memory: verify the reference before relying on it. If you can
+               read only the abstract, file only if the proposal stands on it, and say so.
+
+            5. File at most ${{ inputs.max_issues || '4' }} new issues in total, the most
+               valuable first, with a mix of kinds when the candidates allow it. Use
+               `gh issue create --label proposal --label kind:<kind> --title "Proposal: <title>" --body-file -`
+               (body on stdin), kind one of coverage, literature, efficiency, transfer,
+               landscape. Use the headings of .github/ISSUE_TEMPLATE/proposal.yml: Kind,
+               Source, What, Verified claims, Why it fits the mission, What it adds,
+               Implementation sketch, Test and benchmark plan. Each proposal must be
+               implementable in one pull request; split larger topics and file the first
+               step. Give the independent reference the tests will check against.
+               If you find wrong or missing entries in docs/landscape.md, you may spend one
+               of the issues on a kind:landscape proposal listing the exact changes with
+               sources.
+
+            6. If nothing qualifies, file nothing. Quality beats quantity; a wrong proposal
+               costs the maintainer time.
+
+            Finish with a short summary of what you searched, what you filed and what you
+            rejected and why.

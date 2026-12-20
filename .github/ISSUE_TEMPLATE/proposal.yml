@@ -1,0 +1,64 @@
+name: Proposal
+description: Propose a structure, technique, efficiency improvement or refactoring that fits MISSION.md
+title: "Proposal: "
+labels: ["proposal"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Read `MISSION.md` and `docs/landscape.md` first. A proposal is implemented only after a maintainer adds the label `agent-ready`.
+  - type: dropdown
+    id: kind
+    attributes:
+      label: Kind
+      options:
+        - coverage (a structure, class or result from docs/landscape.md)
+        - literature (a technique from a recent paper)
+        - efficiency (an algorithmic or engineering speed-up)
+        - transfer (bring a technique from one module to others, refactoring)
+        - landscape (extend or correct docs/landscape.md)
+    validations:
+      required: true
+  - type: input
+    id: source
+    attributes:
+      label: Source
+      description: Paper or book (authors, venue/year, link, arXiv ID), or the module/function the idea comes from. For coverage, the landscape entry.
+    validations:
+      required: true
+  - type: textarea
+    id: what
+    attributes:
+      label: What
+      description: The structure, technique or change, in a few sentences.
+    validations:
+      required: true
+  - type: textarea
+    id: claims
+    attributes:
+      label: Verified claims
+      description: The statements the proposal relies on (theorem, construction, complexity bound), each with where it is stated (section, theorem, page). Say if only the abstract was read.
+  - type: textarea
+    id: fit
+    attributes:
+      label: Why it fits the mission
+      description: Which in-scope item of MISSION.md it serves.
+    validations:
+      required: true
+  - type: textarea
+    id: value
+    attributes:
+      label: What it adds
+      description: What the library cannot do yet, or how much faster/smaller it gets. Word engine, tree engine or both?
+    validations:
+      required: true
+  - type: textarea
+    id: sketch
+    attributes:
+      label: Implementation sketch
+      description: Module, classes, encoding/advice, signature, expected automaton sizes, rough cost.
+  - type: textarea
+    id: tests
+    attributes:
+      label: Test and benchmark plan
+      description: The independent reference to test against (brute force, defining law, known values), and for efficiency changes the benchmark and the expected numbers.
