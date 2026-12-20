@@ -13,7 +13,11 @@
 # Sandbox: everything the agent executes (tests, scripts, code it wrote) runs
 # through .github/agent/sbx, a bubblewrap sandbox with no network, no view of
 # other processes, an empty environment, a read-only system and a hidden home
-# directory; `Bash(sbx *)` is the agent's only shell command. Claude's own file
+# directory. The agent reaches it only through the MCP tool `mcp__sbx__run`
+# (.github/agent/sbx_mcp.py), which passes the command string to sbx without a
+# host shell; the Bash tool is denied, since a host shell would expand
+# `$CLAUDE_CODE_OAUTH_TOKEN` or perform redirections (e.g. into $GITHUB_ENV)
+# before sbx clears the environment (#76). Claude's own file
 # tools are limited to the workspace by permission rules (settings below). The
 # sandbox is self-tested on the runner before the agent starts
 # (.github/agent/sbx-selftest.sh); if a check fails, the run stops.
@@ -93,6 +97,9 @@ jobs:
         run: |
           .github/agent/sbx-setup.sh
           .github/agent/sbx-selftest.sh /usr/local/bin/sbx
+          # The agent's only way to run commands: the sbx MCP server, started
+          # with an empty environment.
+          printf '%s\n' '{"mcpServers": {"sbx": {"command": "/usr/bin/env", "args": ["-i", "/usr/bin/python3", "-I", "/usr/local/lib/sbx/sbx_mcp.py"]}}}' > "$RUNNER_TEMP/sbx-mcp.json"
 
       - name: Collect the approved proposal
         # Only the issue body and comments by the owner/collaborators reach the
@@ -132,21 +139,20 @@ jobs:
           claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
           github_token: ${{ github.token }}
           show_full_output: ${{ inputs.debug == true }}
-          # Layers besides the sandbox: blank the Actions runtime credentials;
+          # Layers besides the sandbox: deny the Bash tool (commands go through
+          # mcp__sbx__run, see above); blank the Actions runtime credentials;
           # keep Claude's own file tools away from the runner's temp dir (the
           # Actions command files), /proc, Claude's config, .git and .github.
           # Edits are allowed only inside the workspace (Edit(./**)).
-          # Not set on purpose: CLAUDE_CODE_SUBPROCESS_ENV_SCRUB and
-          # blockReadsOutsideWorkingDirectories switch on Claude Code's own
-          # sandbox, which needs socat and then fails every Bash call; sbx
-          # already starts with an empty environment and its own PID namespace.
-          settings: '{"env": {"ACTIONS_RUNTIME_TOKEN": "", "ACTIONS_CACHE_URL": "", "ACTIONS_RESULTS_URL": "", "ACTIONS_ID_TOKEN_REQUEST_TOKEN": "", "ACTIONS_ID_TOKEN_REQUEST_URL": ""}, "permissions": {"deny": ["Read(//proc/**)", "Read(//sys/**)", "Read(//home/runner/work/_temp/**)", "Read(//home/runner/work/_actions/**)", "Read(//home/runner/runners/**)", "Read(//home/runner/actions-runner/**)", "Read(~/.claude/**)", "Read(~/.claude.json)", "Read(~/.config/**)", "Read(~/.ssh/**)", "Read(~/.gitconfig)", "Edit(./.git/**)", "Edit(./.github/**)"]}}'
+          # MCP_TOOL_TIMEOUT (ms) lets a test run use the server's 30 minutes.
+          settings: '{"env": {"ACTIONS_RUNTIME_TOKEN": "", "ACTIONS_CACHE_URL": "", "ACTIONS_RESULTS_URL": "", "ACTIONS_ID_TOKEN_REQUEST_TOKEN": "", "ACTIONS_ID_TOKEN_REQUEST_URL": "", "MCP_TOOL_TIMEOUT": "1900000"}, "permissions": {"deny": ["Bash", "Read(//proc/**)", "Read(//sys/**)", "Read(//home/runner/work/_temp/**)", "Read(//home/runner/work/_actions/**)", "Read(//home/runner/runners/**)", "Read(//home/runner/actions-runner/**)", "Read(~/.claude/**)", "Read(~/.claude.json)", "Read(~/.config/**)", "Read(~/.ssh/**)", "Read(~/.gitconfig)", "Edit(./.git/**)", "Edit(./.github/**)"]}}'
           claude_args: |
             --model ${{ inputs.model || 'claude-sonnet-5-5' }}
             --max-turns 250
             --permission-mode default
             --setting-sources user
-            --allowedTools "Read,Glob,Grep,Edit(./**),WebSearch,WebFetch,Bash(sbx *)"
+            --mcp-config ${{ runner.temp }}/sbx-mcp.json
+            --allowedTools "Read,Glob,Grep,Edit(./**),WebSearch,WebFetch,mcp__sbx__run"
           prompt: |
             You are the implementation agent of the repository ${{ github.repository }},
             a library of word- and tree-automatic structures. A maintainer approved the
@@ -172,7 +178,7 @@ jobs:
                benchmark in benchmarks/ (light profile) before and after and report the
                numbers; results must stay identical. No new dependencies; do not touch
                pyproject.toml, uv.lock, poetry.lock or .github/.
-            4. Run `sbx 'python -m pytest -q -n auto'` until it passes. Keep new tests
+            4. Run `python -m pytest -q -n auto` with the tool mcp__sbx__run until it passes. Keep new tests
                deterministic and fast (seconds each).
             5. Do not commit, push or open anything; a later step does that. Write the pull
                request description to .agent/pr_body.md with these sections:
@@ -183,13 +189,13 @@ jobs:
                Deviations from the proposal, Open questions for the maintainer.
 
             Tools: read and search files with Read, Glob and Grep; edit with Edit and Write
-            (inside the repository only). Your only shell command is `sbx`, which runs one
-            shell command in a sandbox without network: pass the whole command as one
-            quoted argument, e.g. `sbx 'python -m pytest -q tests/test_x.py'`,
-            `sbx 'python benchmarks/foo.py'` or `sbx 'git diff --stat'`. Pipes and `&&`
-            go inside the quotes, never outside. The sandbox has the project's venv and
-            no internet; use WebFetch/WebSearch for sources. If a call is denied, use
-            another way instead of giving up.
+            (inside the repository only). There is no Bash tool. To run anything, use the
+            tool mcp__sbx__run with one shell command, e.g.
+            `python -m pytest -q tests/test_x.py`, `python benchmarks/foo.py` or
+            `git diff --stat`; pipes and `&&` work inside the command. It runs in a sandbox
+            with the project's venv, the repository as working directory and no internet;
+            use WebFetch/WebSearch for sources. If a call is denied, use another way
+            instead of giving up.
 
             Finish with a short summary of what you did.
 

@@ -12,7 +12,8 @@
 #      Zenodo's archiving (DOI) and announce.yml (GitHub Discussions).
 #
 # Two jobs, as in implement.yml, so that the agent never holds a write token:
-# `prepare` (read-only; the agent runs in the sbx sandbox, see implement.yml)
+# `prepare` (read-only; the agent runs commands only in the sbx sandbox, through
+# the MCP tool mcp__sbx__run, see implement.yml)
 # produces a patch; `publish` (no agent) validates it, sets the version, pushes
 # the branch and opens the PR. The agent cannot change the version files, the
 # lock file or .github/.
@@ -81,6 +82,9 @@ jobs:
         run: |
           .github/agent/sbx-setup.sh
           .github/agent/sbx-selftest.sh /usr/local/bin/sbx
+          # The agent's only way to run commands: the sbx MCP server, started
+          # with an empty environment (see implement.yml, #76).
+          printf '%s\n' '{"mcpServers": {"sbx": {"command": "/usr/bin/env", "args": ["-i", "/usr/bin/python3", "-I", "/usr/local/lib/sbx/sbx_mcp.py"]}}}' > "$RUNNER_TEMP/sbx-mcp.json"
 
       - name: Collect the release context
         # Inputs reach the agent through files, never through the shell or the
@@ -126,15 +130,17 @@ jobs:
           claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
           github_token: ${{ github.token }}
           show_full_output: ${{ inputs.debug == true }}
-          # Same layers as implement.yml; additionally the agent may not edit the
-          # version files, which the publish job sets.
-          settings: '{"env": {"ACTIONS_RUNTIME_TOKEN": "", "ACTIONS_CACHE_URL": "", "ACTIONS_RESULTS_URL": "", "ACTIONS_ID_TOKEN_REQUEST_TOKEN": "", "ACTIONS_ID_TOKEN_REQUEST_URL": ""}, "permissions": {"deny": ["Read(//proc/**)", "Read(//sys/**)", "Read(//home/runner/work/_temp/**)", "Read(//home/runner/work/_actions/**)", "Read(//home/runner/runners/**)", "Read(//home/runner/actions-runner/**)", "Read(~/.claude/**)", "Read(~/.claude.json)", "Read(~/.config/**)", "Read(~/.ssh/**)", "Read(~/.gitconfig)", "Edit(./.git/**)", "Edit(./.github/**)", "Edit(./pyproject.toml)", "Edit(./uv.lock)", "Edit(./autstr/_version.py)", "Edit(./CITATION.cff)"]}}'
+          # Same layers as implement.yml (no Bash; commands via mcp__sbx__run);
+          # additionally the agent may not edit the version files, which the
+          # publish job sets.
+          settings: '{"env": {"ACTIONS_RUNTIME_TOKEN": "", "ACTIONS_CACHE_URL": "", "ACTIONS_RESULTS_URL": "", "ACTIONS_ID_TOKEN_REQUEST_TOKEN": "", "ACTIONS_ID_TOKEN_REQUEST_URL": "", "MCP_TOOL_TIMEOUT": "1900000"}, "permissions": {"deny": ["Bash", "Read(//proc/**)", "Read(//sys/**)", "Read(//home/runner/work/_temp/**)", "Read(//home/runner/work/_actions/**)", "Read(//home/runner/runners/**)", "Read(//home/runner/actions-runner/**)", "Read(~/.claude/**)", "Read(~/.claude.json)", "Read(~/.config/**)", "Read(~/.ssh/**)", "Read(~/.gitconfig)", "Edit(./.git/**)", "Edit(./.github/**)", "Edit(./pyproject.toml)", "Edit(./uv.lock)", "Edit(./autstr/_version.py)", "Edit(./CITATION.cff)"]}}'
           claude_args: |
             --model ${{ inputs.model || 'claude-sonnet-5-5' }}
             --max-turns 200
             --permission-mode default
             --setting-sources user
-            --allowedTools "Read,Glob,Grep,Edit(./**),WebFetch,Bash(sbx *)"
+            --mcp-config ${{ runner.temp }}/sbx-mcp.json
+            --allowedTools "Read,Glob,Grep,Edit(./**),WebFetch,mcp__sbx__run"
           prompt: |
             You are the release agent of the repository ${{ github.repository }}, a
             library of word- and tree-automatic structures. Prepare the next release
@@ -162,7 +168,7 @@ jobs:
                neighbouring ones are (feature list, "What's implemented", overview), the
                "What is new" section updated to this version, no references to removed
                API, examples that still run. Run every Python example you change or
-               doubt with `sbx 'python -c ...'` or from a file in .agent/. Update the
+               doubt with mcp__sbx__run (`python -c ...` or a file in .agent/). Update the
                status of entries in docs/landscape.md only where this release changes
                them. Keep the author's voice; change what is outdated or missing, not
                what is fine.
@@ -173,7 +179,7 @@ jobs:
                a short code example if one fits, and how to install
                (`pip install -U autstr`). No superlatives, no claims the changelog does
                not support.
-            5. Run `sbx 'python -m pytest -q -n auto'`; it must pass. Do not change code
+            5. Run `python -m pytest -q -n auto` with mcp__sbx__run; it must pass. Do not change code
                in autstr/ except to fix a broken example's documentation; report real
                bugs as open questions instead.
             6. Do not commit, push or open anything. Write the PR description to
@@ -182,11 +188,11 @@ jobs:
                which examples you ran), Announcement (the path), Maintainer notes (how
                you followed each), Open questions.
 
-            Tools: Read, Glob, Grep; Edit and Write inside the repository only. Your only
-            shell command is `sbx`, which runs one shell command in a sandbox without
-            network: pass the whole command as one quoted argument, e.g.
-            `sbx 'python -m pytest -q'` or `sbx 'git log --oneline -5'`. Pipes and `&&`
-            go inside the quotes. WebFetch is available for checking links and sources.
+            Tools: Read, Glob, Grep; Edit and Write inside the repository only. There is
+            no Bash tool. To run anything, use the tool mcp__sbx__run with one shell
+            command, e.g. `python -m pytest -q` or `git log --oneline -5`; pipes and `&&`
+            work inside the command. It runs in a sandbox without network, with the
+            project's venv. WebFetch is available for checking links and sources.
             You cannot edit pyproject.toml, uv.lock, autstr/_version.py, CITATION.cff or
             .github/; a later step sets the version there.
 
