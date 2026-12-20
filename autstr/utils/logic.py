@@ -39,8 +39,11 @@ def optimize_query(query: Expression) -> Expression:
             return query
     elif isinstance(query, NegatedExpression):
         if isinstance(query.term, AllExpression):
-            term = optimize_query(NegatedExpression(query.term))
-            return ExistsExpression(query.variable, term)
+            # not all v.phi  ==  exists v.not phi. (Before v4.0.1 this recursed
+            # on the unchanged expression and never terminated, so every
+            # `evaluate` of a formula containing "not all" crashed.)
+            term = optimize_query(NegatedExpression(query.term.term))
+            return ExistsExpression(query.term.variable, term)
         elif isinstance(query.term, NegatedExpression):
             return optimize_query(query.term.term)
         else:
