@@ -28,14 +28,48 @@ algorithm engineering — see the [README](https://github.com/fariedabuzaid/AutS
 
 ### Changed
 
-- **Bug fix, word engine**: the universal quantifier `all` now strips the
-  trailing padding left by projecting a longer tape before complementing, as
-  `exists` already did. Before, e.g. `exists x.(all y.(not Lt(x,y)))` held in
-  Büchi arithmetic over ℤ (a "greatest integer").
 - `docs/landscape.md`: §9 no longer lists the nonexistent `merge_letters` as a P1
   transfer (now a `research` audit entry); the static-invariant/register-normalization
   row is marked *(check)*/`research`; the ∃^∞ row cites Klimmer–Kuske–Pfau
   (arXiv:2611.30944); the modulo-counting row has fuller references.
+
+---
+
+## v4.0.1 — December 2026
+
+**A soundness fix. Please upgrade.** The word engine could answer
+first-order questions wrongly; every earlier release since at least v2.0.0
+is affected.
+
+### Fixed
+
+- **Universal quantifier on the word engine (wrong answers).** `all y.φ`
+  nested under another variable complemented the projection of `¬φ` without
+  normalizing trailing padding. Whenever every counterexample `y` had a
+  *longer encoding* than the other variables, `all y.φ` held although it is
+  false. Examples that came out true: "there is a greatest element" in
+  (ℕ, <), (ℤ, <) and the word-automatic ordinals, "there is a least integer",
+  and "there is a greatest finite set" in MSO0. Affected are the string API
+  (`check`, `evaluate`) and the symbolic API on word-automatic structures,
+  for formulas with a universal quantifier inside the scope of another
+  variable (typically the ∃…∀ pattern). Sentences of the form ∀x∃y… and
+  outermost universal quantifiers were not affected, nor was the tree
+  engine. Found by the implementation agent while adding the linear orders
+  (#57).
+- **`evaluate` with "not all" (crash).** `optimize_query` rewrote `¬∀v.φ`
+  by recursing on the unchanged expression, so every `evaluate` — and every
+  symbolic query — containing a negated universal quantifier raised
+  `RecursionError`, on both engines.
+
+### Added
+
+- `tests/test_quantifier_soundness.py`: the quantifiers checked against
+  references that do not share their code path — known facts (endpoints of
+  orders) through both APIs and both engines, brute force on random formulas
+  with quantifier alternation relativized to elements of different encoding
+  lengths, and the identity `∀y.φ ≡ ¬∃y.¬φ` decided by the engine, plus regression tests for both
+  fixes. 17 of the 20 tests fail on v4.0.0; the three that pass are the
+  tree-engine cases, which were already correct.
 
 ---
 
