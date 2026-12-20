@@ -220,8 +220,9 @@ jobs:
 
       - name: Hand over to the maintainer
         # On a rerun with an open PR, the PR picks up the new commit and its
-        # description is updated; re-run CI from the PR page (pushes made with
-        # GITHUB_TOKEN trigger no workflows).
+        # description is updated. Pushes made with GITHUB_TOKEN trigger no
+        # workflows, and re-running old checks tests the old commit, so the
+        # maintainer closes and reopens the PR to run CI on the new head.
         env:
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
           REPO_URL: ${{ github.server_url }}/${{ github.repository }}
@@ -230,7 +231,7 @@ jobs:
           pr=$(gh pr list --head "$branch" --state open --json url -q '.[0].url // empty')
           if [ -n "$pr" ]; then
             gh pr edit "$branch" --body-file "$RUNNER_TEMP/out/pr_body.md"
-            gh issue comment "$ISSUE" --body "The implementation agent updated \`$branch\` and the description of $pr. Re-run CI from the PR (pushes by Actions do not trigger it). Run: $RUN_URL"
+            gh issue comment "$ISSUE" --body "The implementation agent updated \`$branch\` and the description of $pr. Close and reopen the PR to run CI on the new commit (pushes by Actions trigger no workflows, and re-running the old checks tests the old commit). Run: $RUN_URL"
             exit 0
           fi
           python3 -I - "$RUNNER_TEMP/title.txt" "$RUNNER_TEMP/out/pr_body.md" "$RUNNER_TEMP/comment.md" <<'EOF'

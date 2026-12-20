@@ -44,6 +44,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
+          ref: dev  # coverage map and code as they are now, not as of the last release
           persist-credentials: false
 
       - name: Ensure the labels exist
