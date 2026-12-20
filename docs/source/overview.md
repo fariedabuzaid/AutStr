@@ -161,6 +161,10 @@ decomposition (bounded tree-width) or a k-expression (bounded clique-width), and
 Skolem arithmetic (ℕ, ·) in `autstr.tree_arithmetic`, where a number
 is the tree of its prime exponents.
 
+`autstr.transfer.to_tree_presentation` carries any word presentation over to the
+tree engine (every word-automatic structure is tree-automatic): elements become
+chains below a marker root, so even the empty word survives.
+
 The {doc}`graphs <notebooks/graphs>` and {doc}`groups <notebooks/groups>`
 notebooks build these classes and query them; the
 {doc}`arithmetic & algebra notebook <notebooks/arithmetic_and_algebra>` covers the
