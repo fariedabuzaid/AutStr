@@ -142,3 +142,6 @@ docs/source/notebooks/
 docs/source/jupyter_execute/
 docs/source/_media/
 docs/source/changelog.md
+
+# Personal Claude Code settings
+.claude/settings.local.json

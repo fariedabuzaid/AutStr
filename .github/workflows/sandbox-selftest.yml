@@ -9,6 +9,7 @@ on:
     paths:
       - ".github/agent/**"
       - ".github/workflows/implement.yml"
+      - ".github/workflows/prepare-release.yml"
       - ".github/workflows/sandbox-selftest.yml"
   workflow_dispatch:
   schedule:
