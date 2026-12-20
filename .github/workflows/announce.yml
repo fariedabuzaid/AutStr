@@ -1,13 +1,17 @@
-# Release cascade, step 3 (see prepare-release.yml): when the maintainer
-# publishes a release, post its announcement (docs/announcements/vX.Y.Z.md,
+# Release cascade, step 3 (see prepare-release.yml): once a published release
+# is on PyPI (publish.yaml succeeded, after the maintainer approved the `pypi`
+# environment), post its announcement (docs/announcements/vX.Y.Z.md,
 # written by the release agent and reviewed in the release PR) in the
 # "Announcements" category of GitHub Discussions. Releases without an
 # announcement file (e.g. hotfixes) are skipped.
 name: Announce release
 
+# Not `on: release`: that would post while the PyPI upload still waits for the
+# environment approval, and the announcement's PyPI link would be dead (v4.1.0).
 on:
-  release:
-    types: [published]
+  workflow_run:
+    workflows: ["Publish to PyPI"]
+    types: [completed]
   workflow_dispatch:
     inputs:
       tag:
@@ -19,6 +23,11 @@ permissions:
 
 jobs:
   discussion:
+    # Only a real release upload that succeeded (not a TestPyPI dry run).
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      (github.event.workflow_run.event == 'release' &&
+       github.event.workflow_run.conclusion == 'success')
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
@@ -26,11 +35,11 @@ jobs:
       discussions: write
     env:
       GH_TOKEN: ${{ github.token }}
-      TAG: ${{ github.event.release.tag_name || inputs.tag }}
+      TAG: ${{ github.event.workflow_run.head_branch || inputs.tag }}
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: ${{ github.event.release.tag_name || inputs.tag }}
+          ref: ${{ github.event.workflow_run.head_branch || inputs.tag }}
           persist-credentials: false
 
       - name: Post the announcement

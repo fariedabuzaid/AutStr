@@ -113,9 +113,11 @@ propose them yet.
    and notes for the agent). The release agent writes the changelog section,
    reviews README and documentation and writes the announcement; the version is
    set by fixed steps. Merging the PR `release/vX.Y.Z` into `dev` opens the PR
-   `dev` -> `main`; merging that creates a draft release. Publishing the draft
-   uploads to PyPI, archives on Zenodo and posts the announcement in GitHub
-   Discussions.
+   `dev` -> `main` (opened by Actions: the maintainer approves its workflow
+   runs); merging that creates a draft release. Publishing the draft archives
+   on Zenodo and starts the PyPI upload, which waits for the maintainer's
+   approval of the `pypi` environment; once the upload succeeded, the
+   announcement is posted in GitHub Discussions.
 
 The scout runs once a month and files at most a handful of proposals, the
 most valuable first. A `kind:landscape` proposal changes `docs/landscape.md`
