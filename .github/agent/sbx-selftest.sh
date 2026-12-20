@@ -97,6 +97,18 @@ assert text.startswith("exit code: 0\n") and "42" in text, text' <<< "$mcp_out";
   else
     echo "FAIL  MCP path: protocol or sandboxed call broken"; echo "$mcp_out" | tail -5 | sed 's/^/      /'; fails=$((fails + 1))
   fi
+  # A runaway command must be killed before it takes the runner down (the
+  # #78 run). Same code path with a 300 MB limit instead of 60 % of the RAM.
+  if mem_out=$(cd /usr/local/lib/sbx && python3 -I -c 'import sys; sys.path.insert(0, ".")
+import sbx_mcp as m
+m.MEM_LIMIT = 300 * 2**20
+print(m.run("python -c \"x = bytearray(600 * 2**20); x[::4096] = b\\\"1\\\" * len(x[::4096]); import time; time.sleep(60)\""))
+print(m.run("nice; cat /proc/self/oom_score_adj"))' 2>&1) \
+     && grep -q '^exit code: killed: .*limit' <<< "$mem_out" && grep -qx 1000 <<< "$mem_out"; then
+    echo "ok    MCP path: memory watchdog kills a runaway command; sandbox is the first OOM victim"
+  else
+    echo "FAIL  MCP path: memory watchdog or OOM priority"; echo "$mem_out" | tail -5 | sed 's/^/      /'; fails=$((fails + 1))
+  fi
 else
   echo "FAIL  $MCP is not installed"; fails=$((fails + 1))
 fi
