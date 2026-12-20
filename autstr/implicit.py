@@ -37,7 +37,8 @@ presentation*: a uniformly automatic class given purely functionally, offering
 model checking and satisfying-set evaluation and never compiling anything.
 """
 import itertools as it
-from typing import Callable, Dict, FrozenSet, Iterable, Sequence
+from collections import OrderedDict
+from typing import Callable, Dict, FrozenSet, Iterable, Optional, Sequence
 
 from nltk.sem import logic
 
@@ -131,19 +132,55 @@ def run_dfa(a: ImplicitDFA, inputs: Dict[str, Sequence], length: int) -> bool:
 # Tree automata (bottom-up)
 # ======================================================================
 
+_MISS = object()
+
+#: Default capacity (number of configurations) of each `ImplicitTA`'s step
+#: memo. ``None`` or ``0`` disables memoisation. Read when an automaton is
+#: created; override per automaton with the ``memo_size`` argument.
+DEFAULT_TA_MEMO_SIZE: Optional[int] = 4096
+
+
 class ImplicitTA:
     """A deterministic bottom-up tree automaton over named tapes. `step` takes
-    the node's symbol dict and the child states (None for a missing child)."""
+    the node's symbol dict and the child states (None for a missing child).
+
+    `step` is memoised in a bounded LRU cache of `memo_size` entries (default
+    `DEFAULT_TA_MEMO_SIZE`; ``None``/``0`` disables it), keyed on the symbol
+    values of the automaton's own tapes and the child states. Nested subset
+    constructions otherwise re-step the same configuration over and over. The
+    memo assumes `step` is a pure function of that key. When the key is
+    unhashable (e.g. list-valued states), the memo is bypassed for that call
+    and the raw step is used, so such user automata keep working."""
 
     def __init__(self, tapes: Iterable[str],
                  step: Callable[[Dict[str, object], object, object], object],
-                 accepting: Callable[[object], bool]):
+                 accepting: Callable[[object], bool],
+                 memo_size: Optional[int] = -1):
         self.tapes: FrozenSet[str] = frozenset(tapes)
         self._step = step
         self._accepting = accepting
+        self._order = tuple(sorted(self.tapes))
+        if memo_size == -1:
+            memo_size = DEFAULT_TA_MEMO_SIZE
+        self._memo_size = memo_size or 0
+        self._memo: "OrderedDict" = OrderedDict()
 
     def step(self, symbol, left, right):
-        return self._step(symbol, left, right)
+        if self._memo_size <= 0:
+            return self._step(symbol, left, right)
+        try:
+            key = (tuple([symbol[t] for t in self._order]), left, right)
+            hit = self._memo.get(key, _MISS)
+        except TypeError:           # unhashable symbol value or state
+            return self._step(symbol, left, right)
+        if hit is not _MISS:
+            self._memo.move_to_end(key)
+            return hit
+        out = self._step(symbol, left, right)
+        self._memo[key] = out
+        if len(self._memo) > self._memo_size:
+            self._memo.popitem(last=False)
+        return out
 
     def accepting(self, state) -> bool:
         return self._accepting(state)

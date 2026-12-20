@@ -14,6 +14,7 @@ from nltk.sem import logic
 
 from autstr.groups import CutRankGroups
 from autstr.tree_groups import CutRankTreeGroups
+from autstr.sparse_tree_automata import Tree
 from autstr import implicit as im
 
 
@@ -88,6 +89,90 @@ class TestCombinatorsMatchAutomata:
             assert im.check_tree(phi3, {'M': M, 'Eq': Eq}, inpw, alpha)
             assert not im.check_tree(phi3, {'M': M, 'Eq': Eq},
                                      dict(inpw, w=c.encode(wrong, advice)), alpha)
+
+
+# ---------------------------------------------- ImplicitTA step memo
+
+def _counting_ta(calls, memo_size=-1, listy=False):
+    """Automaton over tape 't': the state is the number of 'a' labels below
+    (list-valued if `listy`), accepting when it is odd."""
+    def step(symbol, left, right):
+        calls.append(1)
+        val = (lambda s: 0 if s is None else (s[0] if listy else s))
+        n = val(left) + val(right) + (symbol['t'] == 'a')
+        return [n] if listy else n
+    return im.ImplicitTA(['t'], step,
+                         lambda s: (s[0] if listy else s) % 2 == 1,
+                         memo_size=memo_size)
+
+
+def _random_tree(rng, depth):
+    if depth == 0 or rng.random() < 0.2:
+        return Tree(rng.choice('ab'))
+    return Tree(rng.choice('ab'),
+                _random_tree(rng, depth - 1) if rng.random() < .8 else None,
+                _random_tree(rng, depth - 1) if rng.random() < .8 else None)
+
+
+def _count_a(t):
+    return 0 if t is None else ((t.label == 'a') + _count_a(t.left)
+                                + _count_a(t.right))
+
+
+class TestTreeStepMemo:
+    def test_memoised_equals_raw_and_calls_each_configuration_once(self):
+        rng = random.Random(1)
+        calls_m, calls_r = [], []
+        memo = _counting_ta(calls_m, memo_size=10 ** 6)
+        raw = _counting_ta(calls_r, memo_size=0)
+        configs = set()
+        for _ in range(300):
+            sym = {'t': rng.choice('ab')}
+            l, r = rng.choice([None, 0, 1, 2]), rng.choice([None, 0, 1, 2])
+            configs.add((sym['t'], l, r))
+            assert memo.step(sym, l, r) == raw.step(sym, l, r)
+        assert len(calls_m) == len(configs) < len(calls_r) == 300
+
+    def test_run_matches_a_count(self):
+        rng = random.Random(2)
+        for size in (-1, 0, 2):         # default, disabled, tiny (evicting)
+            a = _counting_ta([], memo_size=size)
+            for _ in range(60):
+                t = _random_tree(rng, 6)
+                assert im.run_ta(a, {'t': t}) == (_count_a(t) % 2 == 1)
+
+    def test_cache_is_bounded_and_lru(self):
+        calls = []
+        a = _counting_ta(calls, memo_size=3)
+        for i in range(10):
+            a.step({'t': 'a'}, i, None)
+        assert len(a._memo) == 3
+        n = len(calls)
+        a.step({'t': 'a'}, 9, None)         # most recent: still cached
+        assert len(calls) == n
+        a.step({'t': 'a'}, 0, None)         # evicted: recomputed
+        assert len(calls) == n + 1
+
+    def test_default_size_and_disable(self, monkeypatch):
+        monkeypatch.setattr(im, 'DEFAULT_TA_MEMO_SIZE', 5)
+        assert _counting_ta([])._memo_size == 5
+        monkeypatch.setattr(im, 'DEFAULT_TA_MEMO_SIZE', None)
+        calls = []
+        a = _counting_ta(calls)
+        a.step({'t': 'a'}, 0, None); a.step({'t': 'a'}, 0, None)
+        assert len(calls) == 2 and not a._memo
+
+    def test_unhashable_states_still_work(self):
+        # regression: list-valued states used to raise TypeError once memoised
+        rng = random.Random(3)
+        calls = []
+        a = _counting_ta(calls, listy=True)
+        for _ in range(40):
+            t = _random_tree(rng, 5)
+            assert im.run_ta(a, {'t': t}) == (_count_a(t) % 2 == 1)
+        # configurations with list-valued child states bypass the cache
+        assert all(not isinstance(k[1], list) and not isinstance(k[2], list)
+                   for k in a._memo)
 
 
 # ---------------------------------------------- check_implicit vs explicit
