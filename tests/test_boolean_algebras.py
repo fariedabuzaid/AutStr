@@ -174,6 +174,12 @@ def test_fcset_membership_only_for_naturals():
     assert 3 in FCSet((), True)
 
 
+@pytest.mark.parametrize('bad', [{True}, {0, 'a'}, {-1}, {1.0}])
+def test_fcset_rejects_non_naturals(bad):
+    with pytest.raises(ValueError):
+        FCSet(bad)
+
+
 @pytest.mark.parametrize('name', ['fin_atom', 'equiv_delta', '_v0', '_v1'])
 def test_invariants_do_not_capture_caller_variables(A1, name):
     """The binders inside finite and equivalent must be fresh."""

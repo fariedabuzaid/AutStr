@@ -51,6 +51,11 @@ from autstr.utils.automata_tools import partial_dfa
 _PAD = '*'
 
 
+def _is_natural(n) -> bool:
+    """An ``int`` (not a ``bool``) that is at least 0."""
+    return isinstance(n, int) and not isinstance(n, bool) and n >= 0
+
+
 @dataclass(frozen=True, init=False)
 class FCSet:
     """A finite or cofinite subset of the naturals.
@@ -65,13 +70,13 @@ class FCSet:
 
     def __init__(self, exceptions: Iterable[int] = (), cofinite: bool = False):
         exceptions = frozenset(exceptions)
-        if any(not isinstance(i, int) or i < 0 for i in exceptions):
-            raise ValueError(f"not a set of naturals: {sorted(exceptions)}")
+        if any(not _is_natural(i) for i in exceptions):
+            raise ValueError(f"not a set of naturals: {set(exceptions)!r}")
         object.__setattr__(self, 'exceptions', exceptions)
         object.__setattr__(self, 'cofinite', bool(cofinite))
 
     def __contains__(self, n: int) -> bool:
-        if not isinstance(n, int) or isinstance(n, bool) or n < 0:
+        if not _is_natural(n):
             return False
         return (n in self.exceptions) != self.cofinite
 
