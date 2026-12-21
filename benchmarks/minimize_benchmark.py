@@ -86,11 +86,16 @@ def recorded_automata():
 
 def main():
     ap = bench.parser(__doc__)
-    cfg = bench.settings(ap.parse_args())
+    args = ap.parse_args()
+    cfg = bench.settings(args)
     reps = max(1, min(cfg["reps"], 3))
-    print("chains and counters")
-    # Moore on 10^4 states takes ~90 s, so the light profile stops at 10^3.
-    for e in range(2, (4 if cfg["heavy"] else 3) + 1):
+    # Moore on 10^4 states takes ~90 s, so the light profile stops at 10^3;
+    # the shared max_exp default is meant for other benchmarks, so only an
+    # explicit --max-exp overrides this benchmark's own bound.
+    max_exp = args.max_exp if args.max_exp is not None else \
+        (4 if cfg["heavy"] else 3)
+    print(f"chains and counters (10^2 .. 10^{max_exp} states)")
+    for e in range(2, max_exp + 1):
         n = 10 ** e
         compare(f"length_automaton({n})", length_automaton(n, {0, 1}), reps)
         compare(f"counter mod 4, n={n}", counter(n, 4), reps)

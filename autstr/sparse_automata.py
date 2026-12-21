@@ -709,12 +709,6 @@ class SparseDFA:
         keep, new_of_old, nodes, accepting = self._minimize_prepare()
         n = len(keep)
 
-        # inverse index: preds[q] = states whose diagram has q as a leaf
-        preds: List[List[int]] = [[] for _ in range(n)]
-        for p, node in enumerate(nodes.tolist()):
-            for q in store.terminals(node):
-                preds[q].append(p)
-
         labels = accepting.astype(np.int64)
         label_list = labels.tolist()
         members: List[Set[int]] = [set(), set()]
@@ -725,6 +719,12 @@ class SparseDFA:
             label_list = [0] * n
         sig: List[int] = []
         if len(members) == 2:
+            # inverse index: preds[q] = states whose diagram has q as a leaf
+            # (only needed when there is something to refine)
+            preds: List[List[int]] = [[] for _ in range(n)]
+            for p, node in enumerate(nodes.tolist()):
+                for q in store.terminals(node):
+                    preds[q].append(p)
             cache0: Dict[int, int] = {}
             sig = [store.apply1(node, lambda t: label_list[t], cache0)
                    for node in nodes.tolist()]
