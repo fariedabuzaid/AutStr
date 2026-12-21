@@ -64,8 +64,8 @@ implemented from it.
 | Class-2 groups of bounded rank-width (cut-rank), chain-ring centers, distributed centers | done | | `groups`, `cocycle_groups`, `chain_ring` | Abu Zaid et al. |
 | Tree-indexed extraspecial and cut-rank tree groups | done | | `tree_groups` | |
 | Cayley graphs of ℤⁿ and free monoids/groups | done | | `infinite_graphs` | |
-| Automatic groups in the sense of Epstein et al.: normal forms + multiplier automata as presentations of their Cayley graphs (free groups, surface groups, braid groups, hyperbolic groups) | open | P1 | build the Cayley graph structure from a given automatic structure; word problem, fellow-traveller check | Epstein et al. 1992 |
-| Cayley-automatic groups: Baumslag–Solitar BS(1,n), lamplighter ℤ₂≀ℤ, Heisenberg group | open | P1 | | Kharlampovich–Khoussainov–Miasnikov 2011 |
+| Automatic groups in the sense of Epstein et al.: normal forms + multiplier automata as presentations of their Cayley graphs (free groups, surface groups, braid groups, hyperbolic groups) | partial | P1 | `cayley_automatic`: `cayley_automatic_group(generators, language, equality, multipliers)` builds the Cayley graph from user-supplied automata (word problem, FO axiom checks); built-in `free_group(n)`, `free_abelian_group(n)`. Missing: surface/braid/hyperbolic groups, fellow-traveller check, tree counterpart | Epstein et al. 1992 |
+| Cayley-automatic groups: Baumslag–Solitar BS(1,n), lamplighter ℤ₂≀ℤ, Heisenberg group | partial | P1 | `cayley_automatic`: `lamplighter_group()` (verified against the wreath-product law) and the generic factory. Missing: BS(1,n), Heisenberg H₃(ℤ) (no verified automata yet) | Kharlampovich–Khoussainov–Miasnikov 2011 |
 | FA-presentable finitely generated groups (virtually abelian) | open | P2 | presentations from a finite-index abelian subgroup | Oliver–Thomas 2005 |
 | Automatic semigroups and monoids (Campbell–Robertson–Ruškuc–Thomas) | open | P2 | | Campbell et al. 2001 |
 | Nilpotent groups of class ≥ 3 as uniformly automatic classes | research | P2 | extension of the class-2 machinery | |

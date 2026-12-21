@@ -300,6 +300,15 @@ below ω^ω and the tree-automatic ones those below ω^(ω^ω) — which is why
 `Ordinal` and `TreeOrdinal` take an exponent instead of being single
 structures.
 
+## Automatic groups
+
+`autstr.cayley_automatic` builds the Cayley graph of a group from a regular
+language of representatives plus one multiplier automaton per generator
+(`cayley_automatic_group`), and ships `free_group(n)`, `free_abelian_group(n)`
+and `lamplighter_group()`. The group's FO theory (commutation, torsion, …) and
+its word problem are then ordinary queries; `check_group_axioms` validates
+user-supplied automata.
+
 ## Infinite graphs, and where first-order logic stops
 
 `autstr.infinite_graphs` presents the Cayley graph of ℤⁿ (an asynchronous

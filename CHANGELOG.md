@@ -11,6 +11,24 @@ algorithm engineering — see the [README](https://github.com/fariedabuzaid/AutS
 
 ## Unreleased
 
+**Automatic and Cayley-graph-automatic groups.** New module
+`autstr.cayley_automatic`: `cayley_automatic_group(generators, language,
+equality, multipliers)` takes the data of a graph-automatic structure on a
+Cayley graph (a regular language R, the equality automaton, one multiplier
+automaton E_x per generator; Kharlampovich–Khoussainov–Miasnikov 2014,
+Def. 6.1/6.4; Epstein et al. 1992) and returns a `CayleyAutomaticGroup`:
+the Cayley graph as an `AutomaticPresentation` (R modulo equality through the
+quotient interpretation), `graph(x)` as `InfiniteGraph`, `word_problem`,
+`multiply`/`evaluate_word`, FO questions (`commute`, `is_abelian`,
+`order_divides`, `word_is_identity`) and `check_group_axioms`, which decides
+that Eq is an equivalence, that every E_x is compatible, total, functional,
+bijective, and that declared inverses are converses. Built-in groups need no
+automata: `free_group(n)`, `free_abelian_group(n)` and `lamplighter_group()`
+(ℤ₂≀ℤ; the language is new to this library). Tests check the multipliers
+against free reduction, vector addition and the wreath-product law, and that
+broken automata fail the axiom checks. Heisenberg and BS(1,n) are not included
+(no verified automata). Word engine only.
+
 **Finite-cofinite Boolean algebras.** New module `autstr.boolean_algebras`:
 `FiniteCofiniteAlgebra(k)` presents FC(ℕ)^k, the k-fold power of the algebra
 of finite and cofinite subsets of ℕ (the interval Boolean algebra of ω), on
