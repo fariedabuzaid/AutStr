@@ -32,7 +32,7 @@ implemented from it.
 | Integer grids ℤⁿ, regular trees | done | | `infinite_graphs` | |
 | Dense linear order (ℚ, <) | done | | `orders`: `{0,1}*·1`, lexicographic | Khoussainov–Minnes 2010 (arXiv:0809.3430); Khoussainov–Nerode 1995 |
 | Library of automatic linear orders: ω, ω*, ζ, η, sums, products, ω-sums, shuffles | partial | P1 | ω (`ordinals`), ω*, ζ, η=ℚ (`orders`) done; sums, products, ω-sums, shuffles and FC-rank / Hausdorff-rank tests missing | Khoussainov–Rubin–Stephan 2005 *(check)* |
-| Interval Boolean algebra of ω and its finite powers (the only infinite automatic Boolean algebras) | open | P1 | | Khoussainov–Nies–Rubin–Stephan 2004 |
+| Interval Boolean algebra of ω and its finite powers (the only infinite automatic Boolean algebras) | done | | `boolean_algebras`: FC(ℕ)^k, tail-bit words; 2^k classes modulo finite difference (characterization theorem itself not verified) | Khoussainov–Nies–Rubin–Stephan 2004 |
 | Prüfer groups ℤ(p^∞) and automatic torsion abelian groups | open | P2 | | Khoussainov–Nies–Rubin–Stephan 2004 *(check)* |
 | Automatic equivalence structures, unary structures, injection structures | open | P3 | classification results as tests | Khoussainov–Rubin–Stephan *(check)* |
 | Pushdown graphs (level 1) and prefix-recognizable graphs | partial | P2 | level 2 collapsible in `collapsible`; plain pushdown / prefix-recognizable graphs as their own factories missing | Muller–Schupp 1985; Caucal 1996 |
