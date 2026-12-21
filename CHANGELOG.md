@@ -11,6 +11,16 @@ algorithm engineering — see the [README](https://github.com/fariedabuzaid/AutS
 
 ## Unreleased
 
+**Worklist minimization.** `SparseDFA.minimize` now refines the partition
+with Hopcroft's worklist rule (1971; cf. Valmari 2012) instead of Moore
+rounds: an inverse index of the diagrams' leaves is built once, and after a
+split only the predecessors of the pieces other than the largest are
+re-signed. The result is bit-identical (the coarsest stable partition is
+unique; states are renumbered by first occurrence); the old routine stays as
+`SparseDFA._minimize_moore` for differential tests. On a 1000-state chain
+(`length_automaton(1000)`) `apply1` calls drop from 1,005,006 to 4,008
+(813 ms to 8.5 ms). New `benchmarks/minimize_benchmark.py`.
+
 **Finite-cofinite Boolean algebras.** New module `autstr.boolean_algebras`:
 `FiniteCofiniteAlgebra(k)` presents FC(ℕ)^k, the k-fold power of the algebra
 of finite and cofinite subsets of ℕ (the interval Boolean algebra of ω), on
