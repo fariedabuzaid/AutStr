@@ -71,6 +71,8 @@ class FCSet:
         object.__setattr__(self, 'cofinite', bool(cofinite))
 
     def __contains__(self, n: int) -> bool:
+        if not isinstance(n, int) or isinstance(n, bool) or n < 0:
+            return False
         return (n in self.exceptions) != self.cofinite
 
     def __and__(self, other: 'FCSet') -> 'FCSet':
@@ -267,12 +269,14 @@ class FiniteCofiniteAlgebra(AutomaticPresentation):
         """``Fin(x)``: only finitely many atoms lie below ``x`` (symbolic
         formula in the term ``x``). Exactly the elements whose tails are all 0
         satisfy it."""
-        (a,) = x.ctx.vars('fin_atom')
+        # a fresh binder, so that a caller's variable is never captured
+        (a,) = x.ctx.vars(x.ctx.fresh_name(x.variables()))
         return ~(a.atom() & a.subset(x)).exinf(a)
 
     def equivalent(self, x, y):
         """``x ~ y``: ``Fin(x Δ y)``, equality modulo finite difference."""
-        (d,) = x.ctx.vars('equiv_delta')
+        (d,) = x.ctx.vars(
+            x.ctx.fresh_name(set(x.variables()) | set(y.variables())))
         return ((x @ y).eq(d) & self.finite(d)).drop(d)
 
     def has_at_least_classes(self, n: int) -> bool:

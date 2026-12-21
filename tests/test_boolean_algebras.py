@@ -168,6 +168,28 @@ def test_finite_elements(A1, A2):
         assert not A.finite(x).contains(inf)
 
 
+def test_fcset_membership_only_for_naturals():
+    assert -1 not in FCSet((), True)
+    assert 'a' not in FCSet((), True)
+    assert 3 in FCSet((), True)
+
+
+@pytest.mark.parametrize('name', ['fin_atom', 'equiv_delta', '_v0', '_v1'])
+def test_invariants_do_not_capture_caller_variables(A1, name):
+    """The binders inside finite and equivalent must be fresh."""
+    S = A1.symbolic()
+    v, y = S.var(name), S.var('y' if name != 'y' else 'z')
+    fin = A1.finite(v)
+    assert fin.variables() == [name]
+    assert fin.contains(FCSet({0, 4}))
+    assert not fin.contains(FCSet({0, 4}, True))
+    eq = A1.equivalent(v, y)
+    assert sorted(eq.variables()) == sorted([name, y.variables()[0]])
+    rel = eq.evaluate()
+    assert rel.contains(FCSet({1}), FCSet({2}))
+    assert not rel.contains(FCSet({1}), FCSet({2}, True))
+
+
 def test_equivalence_classes_are_the_tail_vectors(A1, A2):
     """The reference: x ~ y iff the tail flags agree."""
     for A, pairs in [
