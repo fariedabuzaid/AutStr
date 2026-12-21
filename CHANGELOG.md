@@ -21,13 +21,23 @@ the Cayley graph as an `AutomaticPresentation` (R modulo equality through the
 quotient interpretation), `graph(x)` as `InfiniteGraph`, `word_problem`,
 `multiply`/`evaluate_word`, FO questions (`commute`, `is_abelian`,
 `order_divides`, `word_is_identity`) and `check_group_axioms`, which decides
-that Eq is an equivalence, that every E_x is compatible, total, functional,
+that R is non-empty, that Eq is an equivalence, that every E_x is compatible, total, functional,
 bijective, and that declared inverses are converses. Built-in groups need no
 automata: `free_group(n)`, `free_abelian_group(n)` and `lamplighter_group()`
 (ℤ₂≀ℤ; the language is new to this library). Tests check the multipliers
 against free reduction, vector addition and the wreath-product law, and that
 broken automata fail the axiom checks. Heisenberg and BS(1,n) are not included
 (no verified automata). Word engine only.
+
+**Worklist minimization.** `SparseDFA.minimize` now refines the partition
+with Hopcroft's worklist rule (1971; cf. Valmari 2012) instead of Moore
+rounds: an inverse index of the diagrams' leaves is built once, and after a
+split only the predecessors of the pieces other than the largest are
+re-signed. The result is bit-identical (the coarsest stable partition is
+unique; states are renumbered by first occurrence); the old routine stays as
+`SparseDFA._minimize_moore` for differential tests. On a 1000-state chain
+(`length_automaton(1000)`) `apply1` calls drop from 1,005,006 to 4,008
+(813 ms to 8.5 ms). New `benchmarks/minimize_benchmark.py`.
 
 **Finite-cofinite Boolean algebras.** New module `autstr.boolean_algebras`:
 `FiniteCofiniteAlgebra(k)` presents FC(ℕ)^k, the k-fold power of the algebra

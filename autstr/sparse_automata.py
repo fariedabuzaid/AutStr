@@ -679,24 +679,137 @@ class SparseDFA:
         decoded view picks each state's most common target as the default)."""
         return self
 
-    def minimize(self) -> 'SparseDFA':
-        """Moore partition refinement over the transition diagrams.
-
-        Relabelling a state's diagram by the current partition yields the
-        function ``symbol -> class of target``; hash-consing means two states
-        induce the same function exactly when the relabelled diagrams are the
-        same node, so a refinement round is one `apply1` per state."""
+    def _minimize_prepare(self):
+        """Restrict to reachable states, densely renumbered: returns
+        ``(keep, new_of_old, nodes, accepting)``."""
         store = self.store
-        reach = self._reachable()
-        keep = np.flatnonzero(reach)
+        keep = np.flatnonzero(self._reachable())
         new_of_old = np.full(self.num_states, -1, dtype=np.int64)
         new_of_old[keep] = np.arange(len(keep))
-
         relabel: Dict[int, int] = {}
         nodes = np.array([store.apply1(int(self.nodes[q]),
                                        lambda t: int(new_of_old[t]), relabel)
                           for q in keep.tolist()], dtype=np.int64)
-        accepting = self.is_accepting[keep]
+        return keep, new_of_old, nodes, self.is_accepting[keep]
+
+    def minimize(self) -> 'SparseDFA':
+        """Worklist partition refinement over the transition diagrams.
+
+        Hopcroft, "An n log n algorithm for minimizing states in a finite
+        automaton" (1971), adapted to diagrams (cf. Valmari, "Fast brief
+        practical DFA minimization", 2012). Relabelling a state's diagram by
+        the current partition yields the function ``symbol -> class of
+        target``; hash-consing makes two states equivalent under the partition
+        exactly when these relabelled diagrams are the same node. When a class
+        splits, only the predecessors of the pieces *other than the largest*
+        (found through an inverse index built once) get their signature
+        recomputed; all other states keep theirs. The coarsest stable
+        partition is unique, so the result equals `_minimize_moore`."""
+        store = self.store
+        keep, new_of_old, nodes, accepting = self._minimize_prepare()
+        n = len(keep)
+
+        labels = accepting.astype(np.int64)
+        label_list = labels.tolist()
+        members: List[Set[int]] = [set(), set()]
+        for q, c in enumerate(label_list):
+            members[c].add(q)
+        if not members[1] or not members[0]:      # single class
+            members = [m for m in members if m]
+            label_list = [0] * n
+        sig: List[int] = []
+        if len(members) == 2:
+            # inverse index: preds[q] = states whose diagram has q as a leaf
+            # (only needed when there is something to refine)
+            preds: List[List[int]] = [[] for _ in range(n)]
+            for p, node in enumerate(nodes.tolist()):
+                for q in store.terminals(node):
+                    preds[q].append(p)
+            cache0: Dict[int, int] = {}
+            sig = [store.apply1(node, lambda t: label_list[t], cache0)
+                   for node in nodes.tolist()]
+            small = 0 if len(members[0]) <= len(members[1]) else 1
+            pending: List[Set[int]] = [members[small]]
+        else:
+            pending = []
+            sig = [0] * n
+        while pending:
+            affected: Set[int] = set()
+            for piece in pending:
+                for q in piece:
+                    affected.update(preds[q])
+            pending = []
+            cache: Dict[int, int] = {}
+            snapshot = label_list          # sigs use the round-start labels
+            fresh = {p: store.apply1(int(nodes[p]),
+                                     lambda t: snapshot[t], cache)
+                     for p in affected}
+            by_class: Dict[int, List[int]] = {}
+            for p in affected:
+                by_class.setdefault(label_list[p], []).append(p)
+            for c, aff in by_class.items():
+                cls = members[c]
+                groups: Dict[int, List[int]] = {}
+                for p in aff:
+                    groups.setdefault(fresh[p], []).append(p)
+                num_unaffected = len(cls) - len(aff)
+                base_sig = None
+                if num_unaffected:
+                    aff_set = set(aff)
+                    base_sig = sig[next(q for q in cls if q not in aff_set)]
+                    groups.setdefault(base_sig, [])
+                if len(groups) == 1:
+                    for p in aff:
+                        sig[p] = fresh[p]
+                    continue
+                sizes = {s: len(g) + (num_unaffected if s == base_sig else 0)
+                         for s, g in groups.items()}
+                kept = max(sizes, key=sizes.get)
+                for s, g in groups.items():
+                    if s == kept:
+                        continue
+                    if s == base_sig:
+                        aff_set = set(aff)
+                        g = g + [q for q in cls if q not in aff_set]
+                    new_id = len(members)
+                    piece = set(g)
+                    members.append(piece)
+                    cls -= piece
+                    for q in g:
+                        label_list[q] = new_id
+                    pending.append(piece)
+                for p in aff:
+                    sig[p] = fresh[p]
+        labels = np.array(label_list, dtype=np.int64)
+        return self._minimize_finish(keep, new_of_old, nodes, accepting,
+                                     labels)
+
+    def _minimize_finish(self, keep, new_of_old, nodes, accepting, labels
+                         ) -> 'SparseDFA':
+        """Renumber the classes by first occurrence and build the quotient."""
+        store = self.store
+        num_parts = len(np.unique(labels))
+        _, first = np.unique(labels, return_index=True)
+        perm = np.empty(num_parts, dtype=np.int64)
+        perm[np.argsort(first, kind='stable')] = np.arange(num_parts)
+        labels = perm[labels]              # labels are dense 0..parts-1
+        reps = np.sort(first)
+        final: Dict[int, int] = {}
+        new_nodes = np.array([store.apply1(int(nodes[r]),
+                                           lambda t: int(labels[t]), final)
+                              for r in reps.tolist()], dtype=np.int64)
+        return SparseDFA(
+            num_parts, is_accepting=accepting[reps],
+            start_state=int(labels[new_of_old[self.start_state]]),
+            symbol_arity=self.symbol_arity, base_alphabet=self.base_alphabet,
+            nodes=new_nodes)
+
+    def _minimize_moore(self) -> 'SparseDFA':
+        """Moore partition refinement over the transition diagrams (the
+        previous `minimize`, kept as the reference for differential tests and
+        the benchmark): one `apply1` per state and round."""
+        store = self.store
+        keep, new_of_old, nodes, accepting = self._minimize_prepare()
 
         labels = accepting.astype(np.int64)
         num_parts = len(np.unique(labels))
@@ -714,23 +827,8 @@ class SparseDFA:
                 break
             num_parts = parts
 
-        # renumber partitions by first occurrence, keep that state as the
-        # representative
-        _, first = np.unique(labels, return_index=True)
-        perm = np.empty(num_parts, dtype=np.int64)
-        perm[np.argsort(first, kind='stable')] = np.arange(num_parts)
-        labels = perm[labels]
-        reps = np.sort(first)
-
-        final: Dict[int, int] = {}
-        new_nodes = np.array([store.apply1(int(nodes[r]),
-                                           lambda t: int(labels[t]), final)
-                              for r in reps.tolist()], dtype=np.int64)
-        return SparseDFA(
-            num_parts, is_accepting=accepting[reps],
-            start_state=int(labels[new_of_old[self.start_state]]),
-            symbol_arity=self.symbol_arity, base_alphabet=self.base_alphabet,
-            nodes=new_nodes)
+        return self._minimize_finish(keep, new_of_old, nodes, accepting,
+                                     labels)
 
     def __str__(self) -> str:
         lines = []

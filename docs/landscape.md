@@ -116,7 +116,7 @@ implemented from it.
 | Shared multi-terminal BDDs for symbols | done | | `mtbdd` | Klarlund–Møller (MONA) |
 | JAX-batched word acceptance | done | | `SparseDFA.accepts_batch` | |
 | Moore minimization (word and tree) | done | | | |
-| Hopcroft / Valmari partition refinement (n log n) | open | P1 | replace or complement Moore refinement | Hopcroft 1971; Valmari 2012 |
+| Hopcroft / Valmari partition refinement (n log n) | partial | P2 | word engine: `SparseDFA.minimize` (Hopcroft worklist over diagrams); tree `minimize` still Moore | Hopcroft 1971; Valmari 2012 |
 | Antichain / simulation-based inclusion, universality, emptiness of projections | open | P1 | avoids full determinization | De Wulf et al. 2006; Abdulla et al. 2010 |
 | Batched acceptance for tree automata (numpy / JAX) | open | P2 | parity with the word engine | |
 | Symbolic automata (predicates over large alphabets) | research | P3 | overlaps with the MTBDD store | D'Antoni–Veanes 2017 |
