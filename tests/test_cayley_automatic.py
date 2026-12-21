@@ -344,14 +344,89 @@ class TestBrokenAutomataAreDetected:
         alphabet = set(F2_.raw.automata['U'].base_alphabet)
         U = F2_.raw.automata['U']
         mult = {x: F2_.raw.automata[f'E_{x}'] for x in F2_.generators}
-        everything = partial_dfa(alphabet, 2, {
-            's': {(c, PAD): 's' for c in 'aAbB'}}, 's', {'s'})
-        equality = F2_.raw.automata['Eq'].union(everything)
+        # merge only ε and a, in both directions: Eq stays an equivalence,
+        # but neither side of the multipliers respects it
+        merge = partial_dfa(alphabet, 2, {
+            's': {('a', PAD): 'f', (PAD, 'a'): 'f'}, 'f': {}}, 's', {'f'})
+        equality = F2_.raw.automata['Eq'].union(merge)
         broken = cayley_automatic_group(F2_.generators, U, equality, mult,
                                         inverses=INV, identity=[])
+        report = broken.check_group_axioms()
+        assert report['Eq is reflexive'] and report['Eq is symmetric']
+        assert report['Eq is transitive']
+        assert not report['E_a respects Eq on its source']
+        assert not report['E_a respects Eq on its target']
         assert not broken.axioms_hold()
 
 
 @pytest.fixture(scope='module')
 def F2_():
     return free_group(2)
+
+
+# -- review follow-ups ----------------------------------------------------
+def trivial_group(generators=()):
+    """The trivial group on the language {ε}."""
+    alphabet = {'a', PAD}
+    language = partial_dfa(alphabet, 1, {'s': {}}, 's', {'s'})
+    loop = partial_dfa(alphabet, 2, {'s': {}}, 's', {'s'})
+    return cayley_automatic_group(list(generators), language, None,
+                                  {x: loop for x in generators}, identity=[])
+
+
+def test_trivial_group_without_generators():
+    g = trivial_group()
+    assert g.axioms_hold()
+    g.graph()                                   # builds the empty Edge
+    assert g.check('exists x.(all y.(Eq(x,y)))')       # one element
+    assert not g.presentation.check('exists x y.(Edge(x,y))')
+
+
+def test_empty_language_fails_the_axioms():
+    alphabet = {'a', PAD}
+    empty = partial_dfa(alphabet, 1, {'s': {}}, 's', set())
+    loop = partial_dfa(alphabet, 2, {'s': {}}, 's', {'s'})
+    g = cayley_automatic_group(['a'], empty, None, {'a': loop},
+                               inverses={'a': 'a'})
+    report = g.check_group_axioms()
+    assert not report['R is non-empty']
+    assert not g.axioms_hold()
+
+
+def test_padding_and_unknown_letters_are_not_words(F2_):
+    assert not F2_.in_language([PAD])
+    assert not F2_.in_language(['x'])
+    assert not F2_.word_problem([PAD], [])
+    assert F2_.word_problem([], [])
+    with pytest.raises(ValueError):
+        F2_.multiply([PAD], 'a')
+
+
+def test_multiply_returns_the_shortest_representative():
+    g = z2_group()
+    assert g.multiply(list('aaaa'), 'a') == ['a']
+    assert g.multiply(list('aaa'), 'a') == []
+
+
+def test_word_is_identity_on_long_words():
+    g = z2_group()
+    assert g.order_divides('a', 2)
+    assert g.order_divides('a', 40)
+    assert not g.order_divides('a', 41)
+
+
+def test_factory_rejects_wrong_tape_counts_and_reserved_padding(F2_):
+    U = F2_.raw.automata['U']
+    mult = {x: F2_.raw.automata[f'E_{x}'] for x in F2_.generators}
+    with pytest.raises(ValueError, match='tape'):
+        cayley_automatic_group(F2_.generators, U, None,
+                               {**mult, 'a': U}, inverses=INV)
+    alphabet = {-2, -1}
+    lang = partial_dfa(alphabet, 1, {'s': {}}, 's', {'s'})
+    with pytest.raises(ValueError, match='reserved'):
+        cayley_automatic_group([], lang, None, {}, padding=-1)
+
+
+def test_free_abelian_rank_cap():
+    with pytest.raises(ValueError):
+        free_abelian_group(6)

@@ -39,11 +39,14 @@ only if (1) ``Eq`` is an equivalence, (2) every ``E_x`` is compatible with it,
 (3) every ``E_x`` is total and functional on classes (right multiplication by
 ``x`` is a map), (4) it is bijective (``x`` is invertible in the generated
 group) and (5) ``E_{x⁻¹}`` is the converse of ``E_x`` for the declared inverse
-pairs. These are first-order sentences and are *decided*. They do not decide the
-remaining global condition — that the graph is vertex-transitive by relabelling
-(a word that fixes one vertex fixes all) — which is not first-order; it holds
-for the built-in groups by construction and is the user's obligation for
-supplied automata. The tree-automatic counterpart is not part of this module.
+pairs. These are first-order sentences and are *decided*. Given them, the
+multipliers are permutations of the vertices, and the structure is the Cayley
+graph of the group they generate exactly when that action is *regular*. The
+two remaining global conditions are not first-order and are not decided:
+(a) the graph is connected (every element is a product of generators; two
+disjoint copies of a Cayley graph pass every check above), and (b) the action
+is free (a word that fixes one vertex fixes all). Both hold for the built-in
+groups by construction and are the user's obligation for supplied automata. The tree-automatic counterpart is not part of this module.
 """
 from __future__ import annotations
 
@@ -124,7 +127,9 @@ class CayleyAutomaticGroup:
         if 'Edge' not in self.presentation.get_relation_symbols():
             terms = [f'{self.relation_name(x)}(x,y) | '
                      f'{self.relation_name(x)}(y,x)' for x in self.generators]
-            self.presentation.update(Edge=' | '.join(terms))
+            # no generators (the trivial group): the empty edge relation
+            self.presentation.update(
+                Edge=' | '.join(terms) or 'Eq(x,y) & not Eq(x,y)')
         return InfiniteGraph(self.presentation, edge='Edge', codec=self.codec)
 
     def symbolic(self, signature=None):
@@ -152,6 +157,13 @@ class CayleyAutomaticGroup:
         return [tuple(w[i] if i < len(w) else pad for w in words)
                 for i in range(length)]
 
+    def _is_word(self, u: Word) -> bool:
+        """Whether `u` is a plain word over the letters of the language
+        (no padding symbol, no unknown letter)."""
+        pad = self.raw.padding_symbol
+        letters = set(self.raw.sigma)
+        return all(c != pad and c in letters for c in u)
+
     def word_problem(self, u: Word, v: Word) -> bool:
         """Whether the words `u`, `v` over the alphabet of the language denote
         the same group element: one run of the equality automaton, linear in
@@ -161,11 +173,15 @@ class CayleyAutomaticGroup:
         For words over the *generators* the bound is quadratic (KKM Thm 8.1);
         compute the normal form with `evaluate_word` first.
         """
+        u, v = list(u), list(v)
+        if not (self.in_language(u) and self.in_language(v)):
+            return False
         return self.raw.relation('Eq').accepts(self._columns(u, v))
 
     def in_language(self, u: Word) -> bool:
         """Whether `u` is a word of the regular language ``R``."""
-        return self.raw.relation('U').accepts(list(u))
+        u = list(u)
+        return self._is_word(u) and self.raw.relation('U').accepts(u)
 
     def multiply(self, u: Word, x: str) -> list:
         """A word ``v`` of the language with ``ν(v) = ν(u)·x``, found by a
@@ -173,6 +189,8 @@ class CayleyAutomaticGroup:
         one). Raises `ValueError` if there is none, i.e. `u` is outside the
         language or the multiplier is not total."""
         self._require(x)
+        if not self.in_language(u):
+            raise ValueError(f"{list(u)!r} is not a word of the language")
         dfa = self.raw.relation(self.relation_name(x))
         pad = self.raw.padding_symbol
         letters = [s for s in self.raw.sigma if s != pad]
@@ -180,10 +198,17 @@ class CayleyAutomaticGroup:
         n = len(u)
         # node: (automaton state, position in u, whether v has ended)
         start = (int(dfa.start_state), 0, False)
+        # 0-1 BFS: an output letter costs 1, padding costs 0, so the first
+        # accepting node popped carries the shortest output word
         parent = {start: None}
+        dist = {start: 0}
         queue = deque([start])
+        settled = set()
         while queue:
             node = queue.popleft()
+            if node in settled:
+                continue
+            settled.add(node)
             state, i, done = node
             if i == n and dfa.is_accepting[state]:
                 word = []
@@ -203,9 +228,14 @@ class CayleyAutomaticGroup:
                 nxt = int(dfa.transition(
                     state, dfa.encode_symbol((left, y))))
                 child = (nxt, min(i + 1, n), done or y == pad)
-                if child not in parent:
+                cost = dist[node] + (0 if y == pad else 1)
+                if cost < dist.get(child, cost + 1):
+                    dist[child] = cost
                     parent[child] = (node, None if y == pad else y)
-                    queue.append(child)
+                    if y == pad:
+                        queue.appendleft(child)
+                    else:
+                        queue.append(child)
         raise ValueError(f"no word v with ν(v) = ν(u)·{x} "
                          f"(is u in the language?)")
 
@@ -234,10 +264,13 @@ class CayleyAutomaticGroup:
             return True
         ys = ['y%d' % i for i in range(1, k)]
         chain = ['x'] + ys + ['z']
-        steps = ' & '.join(f'{self.relation_name(g)}({a},{b})'
-                           for g, a, b in zip(generators, chain, chain[1:]))
+        # nest the quantifiers along the path, innermost last step first, so
+        # that no intermediate formula has more than three free variables
+        path = f'{self.relation_name(generators[-1])}({chain[-2]},z)'
+        for g, a, b in reversed(list(zip(generators[:-1], chain, chain[1:]))):
+            path = f'exists {b}.({self.relation_name(g)}({a},{b}) & {path})'
         return self.presentation.check(
-            _all(['x', 'z'], f'(({_exists(ys, steps)}) -> Eq(x,z))'))
+            _all(['x', 'z'], f'(({path}) -> Eq(x,z))'))
 
     def order_divides(self, generator: str, n: int) -> bool:
         """Whether ``x^n = 1`` for the generator `x` (n ≥ 1)."""
@@ -275,6 +308,8 @@ class CayleyAutomaticGroup:
         """
         p = self.raw
         report: Dict[str, bool] = {}
+        # every other check is universal and would hold vacuously on R = ∅
+        report['R is non-empty'] = p.check('exists x.(Eq(x,x))')
         report['Eq is reflexive'] = p.check(_all(['x'], 'Eq(x,x)'))
         report['Eq is symmetric'] = p.check(
             _all(['x', 'y'], 'Eq(x,y) -> Eq(y,x)'))
@@ -356,10 +391,22 @@ def cayley_automatic_group(generators: Sequence[str], language: SparseDFA,
             raise ValueError(f"inverse pair {x!r} -> {y!r} names an "
                              f"unknown generator")
 
+    if isinstance(padding, int) and not isinstance(padding, bool) \
+            and padding == -1:
+        # the automata helpers use -1 as their own "no padding" sentinel
+        raise ValueError("padding=-1 is reserved; choose another symbol")
     alphabet = set(language.base_alphabet)
     if padding not in alphabet:
         raise ValueError(f"the language's alphabet must contain the padding "
                          f"symbol {padding!r}")
+    tapes = [('language', language, 1)]
+    if equality is not None:
+        tapes.append(('equality', equality, 2))
+    tapes += [(f'multiplier of {x!r}', multipliers[x], 2) for x in generators]
+    for what, dfa, arity in tapes:
+        if dfa.symbol_arity != arity:
+            raise ValueError(f"the {what} must have {arity} tape(s), "
+                             f"got {dfa.symbol_arity}")
     injective = equality is None
     if injective:
         equality = _diagonal([s for s in alphabet if s != padding], alphabet)
@@ -450,13 +497,14 @@ def free_abelian_group(n: int = 2) -> CayleyAutomaticGroup:
     (so the word has length ``max |i_k|``). A multiplier changes one entry of
     one column, which is synchronous; the sign-block structure of the more
     obvious normal form ``a^i b^j`` is avoided. The map ``ν`` is injective.
-    For n ≥ 4 the language automaton has 3ⁿ letters and 3ⁿ states, so keep n
-    small.
+    The language automaton has 3ⁿ letters and up to 3ⁿ states, so the rank is
+    capped at 5 (about 4 s and 0.4 GB to build; rank 6 would not be
+    practical).
 
-    :param n: the rank, 1 ≤ n ≤ 13 (generators ``a``…``m``).
+    :param n: the rank, 1 ≤ n ≤ 5 (generators ``a``…``e``).
     """
-    if not 1 <= n <= 13:
-        raise ValueError("the rank must be between 1 and 13")
+    if not 1 <= n <= 5:
+        raise ValueError("the rank must be between 1 and 5")
     from itertools import product
     gens = [chr(ord('a') + i) for i in range(n)]
     inv = {g: g.upper() for g in gens}
