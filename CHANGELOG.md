@@ -11,6 +11,20 @@ algorithm engineering — see the [README](https://github.com/fariedabuzaid/AutS
 
 ## Unreleased
 
+**Automatic and Cayley-graph-automatic groups.** New module
+`autstr.cayley_automatic`. `cayley_automatic_group(generators, language,
+equality, multipliers)` takes the data of Kharlampovich–Khoussainov–Miasnikov
+(arXiv:1107.3645, Lemma 7.2) — a regular language, an equality automaton
+(optional; the quotient interpretation is taken when given) and one multiplier
+automaton per generator — and returns a `CayleyAutomaticGroup`: FO queries on
+the Cayley graph (`graph()` as an `InfiniteGraph`), the word problem over the
+encoding alphabet and over the generators (`word_problem`, `represent`,
+`equal`), `check_group_axioms` (FO validation of the supplied automata),
+`satisfies_relator`, `commute`, `is_abelian`. Built-in groups: `free_group(n)`,
+`free_abelian_group(n)`, `lamplighter_group(m)` (ℤₘ≀ℤ, new encoding) and
+`heisenberg_group()` (H₃(ℤ), KKM Ex. 6.6). Tests check every multiplier by
+brute force against the group law. BS(1,n) is not included yet.
+
 **Finite-cofinite Boolean algebras.** New module `autstr.boolean_algebras`:
 `FiniteCofiniteAlgebra(k)` presents FC(ℕ)^k, the k-fold power of the algebra
 of finite and cofinite subsets of ℕ (the interval Boolean algebra of ω), on

@@ -304,6 +304,9 @@ structures.
 
 `autstr.infinite_graphs` presents the Cayley graph of ℤⁿ (an asynchronous
 product) and the infinite k-regular tree with its prefix order.
+`autstr.cayley_automatic` builds the Cayley graph of any Cayley-graph-automatic
+group from a regular language and multiplier automata, and ships the free
+groups, ℤⁿ, the lamplighter groups ℤₘ≀ℤ and the Heisenberg group H₃(ℤ).
 `autstr.turing` presents a Turing machine's **configuration graph**: one step
 is a bounded rewrite, so the graph is automatic and its first-order theory is
 decidable. What you may not ask is whether one configuration *reaches* another —
