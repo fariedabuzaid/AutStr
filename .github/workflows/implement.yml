@@ -42,13 +42,21 @@ on:
         description: "Show the agent's full transcript in the log (public!)"
         type: boolean
         default: false
+      base:
+        description: "Optional: full commit SHA on dev to start from instead of the tip of dev (for model comparisons)"
+        default: ""
+      branch_suffix:
+        description: "Optional: push to agent/issue-<n>-<suffix> instead of agent/issue-<n> (lowercase letters, digits, dashes)"
+        default: ""
 
 concurrency:
-  group: implement-${{ github.event.issue.number || inputs.issue }}
+  group: implement-${{ github.event.issue.number || inputs.issue }}${{ inputs.branch_suffix }}
   cancel-in-progress: false
 
 env:
   ISSUE: ${{ github.event.issue.number || inputs.issue }}
+  BASE: ${{ inputs.base }}
+  SUFFIX: ${{ inputs.branch_suffix }}
   FORCE_COLOR: "1"
 
 jobs:
@@ -64,9 +72,23 @@ jobs:
       # No id-token: the explicit github_token input makes OIDC unnecessary,
       # and an OIDC identity could be exchanged for a write-capable app token.
     steps:
+      - name: Check the comparison inputs
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          [[ -z "$BASE" || "$BASE" =~ ^[0-9a-f]{40}$ ]] || { echo "::error::base must be a full commit SHA"; exit 1; }
+          [[ "$SUFFIX" =~ ^[a-z0-9-]{0,20}$ ]] || { echo "::error::invalid branch_suffix"; exit 1; }
+          if [ -n "$BASE" ]; then
+            status=$(gh api "repos/$GITHUB_REPOSITORY/compare/$BASE...dev" --jq .status)
+            [[ "$status" == ahead || "$status" == identical ]] || { echo "::error::base is not a commit on dev ($status)"; exit 1; }
+          fi
+
       - uses: actions/checkout@v4
         with:
-          ref: dev  # agent work builds on dev, never on main
+          # agent work builds on dev, never on main. A comparison run starts
+          # from an older dev commit, checked out alone (depth 1), so that the
+          # later history, e.g. another model's solution, is not visible.
+          ref: ${{ inputs.base || 'dev' }}
           persist-credentials: false
 
       - name: Record the base commit
@@ -144,6 +166,8 @@ jobs:
           # keep Claude's own file tools away from the runner's temp dir (the
           # Actions command files), /proc, Claude's config, .git and .github.
           # Edits are allowed only inside the workspace (Edit(./**)).
+          # A comparison run (input `base`) may not fetch from GitHub, where the
+          # later dev history (another model's solution) is public.
           # MCP_TOOL_TIMEOUT (ms) lets a test run use the server's 30 minutes.
           settings: '{"env": {"ACTIONS_RUNTIME_TOKEN": "", "ACTIONS_CACHE_URL": "", "ACTIONS_RESULTS_URL": "", "ACTIONS_ID_TOKEN_REQUEST_TOKEN": "", "ACTIONS_ID_TOKEN_REQUEST_URL": "", "MCP_TOOL_TIMEOUT": "1900000"}, "permissions": {"deny": ["Bash", "Read(//proc/**)", "Read(//sys/**)", "Read(//home/runner/work/_temp/**)", "Read(//home/runner/work/_actions/**)", "Read(//home/runner/runners/**)", "Read(//home/runner/actions-runner/**)", "Read(~/.claude/**)", "Read(~/.claude.json)", "Read(~/.config/**)", "Read(~/.ssh/**)", "Read(~/.gitconfig)", "Edit(./.git/**)", "Edit(./.github/**)"]}}'
           claude_args: |
@@ -153,6 +177,7 @@ jobs:
             --setting-sources user
             --mcp-config ${{ runner.temp }}/sbx-mcp.json
             --allowedTools "Read,Glob,Grep,Edit(./**),WebSearch,WebFetch,mcp__sbx__run"
+            ${{ inputs.base && '--disallowedTools "WebFetch(domain:github.com),WebFetch(domain:api.github.com),WebFetch(domain:raw.githubusercontent.com),WebFetch(domain:codeload.github.com),WebFetch(domain:objects.githubusercontent.com)"' || '' }}
           prompt: |
             You are the implementation agent of the repository ${{ github.repository }},
             a library of word- and tree-automatic structures. A maintainer approved the
@@ -251,7 +276,7 @@ jobs:
 
       - name: Commit and push the branch
         run: |
-          branch="agent/issue-$ISSUE"
+          branch="agent/issue-$ISSUE${SUFFIX:+-$SUFFIX}"
           title=$(gh issue view "$ISSUE" --json title -q .title | sed 's/^Proposal: *//')
           git switch -c "$branch"
           git apply --index "$RUNNER_TEMP/out/agent.patch"
@@ -273,7 +298,7 @@ jobs:
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
           REPO_URL: ${{ github.server_url }}/${{ github.repository }}
         run: |
-          branch="agent/issue-$ISSUE"
+          branch="agent/issue-$ISSUE${SUFFIX:+-$SUFFIX}"
           pr=$(gh pr list --head "$branch" --state open --json url -q '.[0].url // empty')
           if [ -n "$pr" ]; then
             gh pr edit "$branch" --body-file "$RUNNER_TEMP/out/pr_body.md"
@@ -284,7 +309,8 @@ jobs:
           import os, sys, urllib.parse
           title = open(sys.argv[1]).read()
           body = open(sys.argv[2]).read()
-          issue, branch = os.environ["ISSUE"], f"agent/issue-{os.environ['ISSUE']}"
+          issue = os.environ["ISSUE"]
+          branch = f"agent/issue-{issue}" + (f"-{os.environ['SUFFIX']}" if os.environ.get("SUFFIX") else "")
           def compare_url(link_body):
               return (f"{os.environ['REPO_URL']}/compare/dev...{branch}?expand=1&"
                       + urllib.parse.urlencode({"title": title, "body": link_body}, quote_via=urllib.parse.quote))
