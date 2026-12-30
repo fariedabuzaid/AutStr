@@ -143,6 +143,15 @@ def convolve_trees(trees: Sequence[Tree], base_alphabet: Set,
 # The automaton
 # ====================================================================
 
+def _as_index_array(values, name: str) -> np.ndarray:
+    """int64 array of integer-valued input; fractional, boolean or other
+    non-integer values are rejected instead of being truncated."""
+    arr = np.asarray(values)
+    if arr.size and not np.issubdtype(arr.dtype, np.integer):
+        raise ValueError(f"{name} must be integers, got dtype {arr.dtype}")
+    return arr.astype(np.int64)
+
+
 class SparseTreeAutomaton:
     """Deterministic bottom-up tree automaton with MTBDD transitions.
 
@@ -311,11 +320,24 @@ class SparseTreeAutomaton:
         chains (e.g. string-like spines) are inherently sequential, so when a
         round stops being productive the remaining nodes are finished by a
         scalar post-order sweep instead of degenerating to O(n^2)."""
-        labels = np.asarray(labels, dtype=np.int64)
-        lefts = np.asarray(lefts, dtype=np.int64)
-        rights = np.asarray(rights, dtype=np.int64)
+        n = len(np.asarray(labels))
+        return int(self.run_forest(labels, lefts, rights, [n - 1])[0])
+
+    def run_forest(self, labels, lefts, rights, roots) -> np.ndarray:
+        """States at the given roots of a forest in post-order arrays: the
+        concatenation of several trees, each child index pointing to an
+        earlier entry of the same tree (-1 for an absent child). `run` is the
+        one-root case. The rounds are those of `run`; the chain-regime
+        threshold uses the total forest size."""
+        labels = _as_index_array(labels, "labels")
+        lefts = _as_index_array(lefts, "lefts")
+        rights = _as_index_array(rights, "rights")
+        roots = np.asarray(roots, dtype=np.int64)
 
         n = len(labels)
+        if n and np.any((labels < 0) | (labels >= self.num_symbols)):
+            raise ValueError("label outside the alphabet "
+                             f"[0, {self.num_symbols})")
         states = np.full(n + 1, -1, dtype=np.int64)   # slot n aliases BOT
         pending = np.ones(n, dtype=bool)
         child_l = np.where(lefts < 0, n, lefts)       # -1 -> resolved BOT slot
@@ -338,7 +360,7 @@ class SparseTreeAutomaton:
 
         if pending.any():
             self._run_scalar(labels, child_l, child_r, states, pending)
-        return int(states[n - 1])
+        return states[roots]
 
     def _run_scalar(self, labels, child_l, child_r, states, pending):
         """Finish the remaining pending nodes with a plain post-order sweep.
@@ -387,16 +409,70 @@ class SparseTreeAutomaton:
         """Does the automaton accept the convolution of the given trees?
         Accepts `Tree` objects (one per tape) or a single pre-encoded array
         tree given as the tuple (labels, lefts, rights)."""
-        if len(trees) == 1 and isinstance(trees[0], tuple) and \
-                len(trees[0]) == 3 and not isinstance(trees[0][0], Tree):
-            labels, lefts, rights = trees[0]
-        else:
-            tree = trees[0] if len(trees) == 1 else convolve_trees(
-                trees, self.base_alphabet_frozen, sorted(self.base_alphabet)[0])
-            labels, lefts, rights = tree_to_arrays(
-                tree, self.base_alphabet_frozen, self.symbol_arity)
-        root = self.run(labels, lefts, rights)
-        return bool(self.is_accepting[root])
+        if not trees:
+            raise ValueError("accepts needs at least one tree")
+        if len(trees) == 1:
+            item = trees[0]
+        else:       # several tapes: always convolve, never read as arrays
+            item = convolve_trees(list(trees), self.base_alphabet_frozen,
+                                  sorted(self.base_alphabet)[0])
+        return bool(self.accepts_batch([item])[0])
+
+    def _encode_input(self, item):
+        """Post-order arrays of one input of `accepts` / `accepts_batch`: a
+        `Tree` (or None, the empty tree), a pre-encoded ``(labels, lefts,
+        rights)`` triple, or a tuple/list of `Tree` objects, one per tape."""
+        if isinstance(item, (tuple, list)) and not (
+                len(item) == 3 and item[0] is not None
+                and not isinstance(item[0], Tree)):
+            item = item[0] if len(item) == 1 else convolve_trees(
+                item, self.base_alphabet_frozen, sorted(self.base_alphabet)[0])
+        if item is None or isinstance(item, Tree):
+            return tree_to_arrays(item, self.base_alphabet_frozen,
+                                  self.symbol_arity)
+        labels, lefts, rights = item
+        return (_as_index_array(labels, "labels"),
+                _as_index_array(lefts, "lefts"),
+                _as_index_array(rights, "rights"))
+
+    def accepts_batch(self, trees) -> np.ndarray:
+        """Decide many trees at once: ``accepts`` for each element of
+        ``trees``, as a boolean array. An element is whatever `accepts` takes
+        as its arguments (a `Tree`, a pre-encoded ``(labels, lefts, rights)``
+        triple, or a tuple of `Tree` objects, one per tape). The empty tree
+        is rejected.
+
+        The trees are concatenated into one forest (child indices shifted by
+        each tree's offset) and evaluated by `run_forest` in a single pass, so
+        many small trees share the vectorized rounds. Results equal the
+        per-tree `accepts`. The word-engine counterpart is
+        ``SparseDFA.accepts_batch``."""
+        parts = [self._encode_input(item) for item in trees]
+        result = np.zeros(len(parts), dtype=bool)
+        sizes = np.array([len(p[0]) for p in parts], dtype=np.int64)
+        if any(not len(p[0]) == len(p[1]) == len(p[2]) for p in parts):
+            raise ValueError("labels, lefts and rights differ in length")
+        nonempty = np.flatnonzero(sizes > 0)
+        if len(nonempty) == 0:
+            return result
+        sizes = sizes[nonempty]
+        ends = np.cumsum(sizes)
+        offsets = ends - sizes
+        labels, lefts, rights = (
+            np.concatenate([parts[i][k] for i in nonempty]) for k in range(3))
+        # position inside its own tree; a child must precede its parent there
+        # (this also stops a child index from leaking into a neighbour tree)
+        local = np.arange(len(labels)) - np.repeat(offsets, sizes)
+        for kids in (lefts, rights):
+            if np.any((kids < -1) | (kids >= local)):
+                raise ValueError(
+                    "tree arrays are not in a valid child-first order")
+        shift = np.repeat(offsets, sizes)
+        lefts = np.where(lefts < 0, -1, lefts + shift)    # -1 stays absent
+        rights = np.where(rights < 0, -1, rights + shift)
+        states = self.run_forest(labels, lefts, rights, ends - 1)
+        result[nonempty] = self.is_accepting[states]
+        return result
 
     # ---------------- boolean operations ----------------
 

@@ -287,6 +287,196 @@ class TestEmptiness:
             assert not A.union(A.complement()).is_empty()
 
 
+def _chain(rng, m, length, side):
+    """A unary spine of the given length; side 0 = left, 1 = right,
+    2 = random."""
+    tree = Tree(rng.randrange(m))
+    for _ in range(length - 1):
+        s = side if side < 2 else rng.randrange(2)
+        tree = Tree(rng.randrange(m), tree, None) if s == 0 else \
+            Tree(rng.randrange(m), None, tree)
+    return tree
+
+
+def _full(rng, m, depth):
+    if depth == 0:
+        return Tree(rng.randrange(m))
+    return Tree(rng.randrange(m), _full(rng, m, depth - 1),
+                _full(rng, m, depth - 1))
+
+
+def _ref_convolved(ref, tapes, m=3, pad=0):
+    """Reference decision on the hand-convolved tapes: the letter of a
+    position is a_1*m^(k-1) + ... + a_k (first tape most significant)."""
+    def merge(nodes):
+        if all(n is None for n in nodes):
+            return None
+        code = 0
+        for n in nodes:
+            code = code * m + (n.label if n is not None else pad)
+        return Tree(code,
+                    merge([n.left if n else None for n in nodes]),
+                    merge([n.right if n else None for n in nodes]))
+    conv = merge(list(tapes))
+    return False if conv is None else ref.accepts(conv)
+
+
+class TestAcceptsBatch:
+    """`accepts_batch` against the per-tree `accepts` and the dict-based
+    reference."""
+
+    def _mixed(self, rng, m, count):
+        out = []
+        for _ in range(count):
+            kind = rng.randrange(3)
+            if kind == 0:
+                out.append(_chain(rng, m, rng.randint(1, 200), 2))
+            elif kind == 1:
+                out.append(_full(rng, m, rng.randint(0, 5)))
+            else:
+                out.append(random_tree(rng, m, max_size=rng.randint(1, 200)))
+        return out
+
+    @pytest.mark.parametrize("batch", [1, 2, 50])
+    def test_equals_accepts_on_random_automata(self, batch):
+        rng = random.Random(100 + batch)
+        for trial in range(15):
+            sta = random_sta(rng)
+            ref = RefDTA(sta)
+            trees = self._mixed(rng, len(sta.base_alphabet), batch)
+            got = sta.accepts_batch(trees)
+            assert got.dtype == bool and got.shape == (batch,)
+            assert list(got) == [sta.accepts(t) for t in trees]
+            assert list(got) == [ref.accepts(t) for t in trees]
+
+    def test_forest_large_enough_for_the_vectorized_rounds(self):
+        """Each tree alone is below the vectorized threshold of `run`, the
+        forest is above it: both regimes must agree."""
+        rng = random.Random(5)
+        sta = random_sta(rng, max_states=4)
+        m = len(sta.base_alphabet)
+        trees = [_full(rng, m, 6) for _ in range(40)] + \
+            [_chain(rng, m, 150, s) for s in (0, 1, 2) for _ in range(10)]
+        assert sum(len(tree_to_arrays(t, sta.base_alphabet_frozen)[0])
+                   for t in trees) > 4096
+        assert list(sta.accepts_batch(trees)) == \
+            [sta.accepts(t) for t in trees]
+
+    def test_single_element_batch_equals_run(self):
+        rng = random.Random(6)
+        for _ in range(20):
+            sta = random_sta(rng)
+            t = random_tree(rng, len(sta.base_alphabet), 60)
+            arrays = tree_to_arrays(t, sta.base_alphabet_frozen)
+            assert sta.run_forest(*arrays, [len(arrays[0]) - 1])[0] == \
+                sta.run(*arrays)
+            assert bool(sta.accepts_batch([arrays])[0]) == sta.accepts(t)
+
+    def test_absent_children_stay_absent(self):
+        """-1 must not be shifted by the offset: a leaf after a big tree reads
+        BOT for its children, not a state of the previous tree."""
+        rng = random.Random(7)
+        sta = random_sta(rng)
+        m = len(sta.base_alphabet)
+        leaves = [Tree(s) for s in range(m)]
+        big = _full(rng, m, 4)
+        trees = [big] + leaves + [big] + leaves
+        assert list(sta.accepts_batch(trees)) == \
+            [sta.accepts(t) for t in trees]
+
+    def test_empty_batch_and_empty_tree(self):
+        sta = random_sta(random.Random(8))
+        out = sta.accepts_batch([])
+        assert out.shape == (0,) and out.dtype == bool
+        t = Tree(0)
+        assert list(sta.accepts_batch([None, t, None])) == \
+            [False, sta.accepts(t), False]
+        assert sta.accepts(None) is False
+
+    def test_mixed_input_forms(self):
+        rng = random.Random(9)
+        sta = random_sta(rng)
+        t = random_tree(rng, len(sta.base_alphabet), 30)
+        arrays = tree_to_arrays(t, sta.base_alphabet_frozen)
+        want = sta.accepts(t)
+        assert list(sta.accepts_batch([t, arrays, (t,)])) == [want] * 3
+
+    def test_multi_tape_inputs(self):
+        """Two tapes over {0, 1, 2}, absent positions padded with the
+        smallest letter 0: compare with the reference run on the hand-convolved tree."""
+        rng = random.Random(10)
+        sta = SparseTreeAutomaton(
+            3, 0, exc_left=[0, 3], exc_right=[3, 3], exc_symbol=[1, 4],
+            exc_target=[1, 2], is_accepting=[False, True, True],
+            symbol_arity=2, base_alphabet={0, 1, 2})
+        ref = RefDTA(sta)
+        pairs = [(random_tree(rng, 2, 10), random_tree(rng, 2, 10))
+                 for _ in range(40)]
+        want = [_ref_convolved(ref, p) for p in pairs]
+        assert any(want) and not all(want)
+        assert list(sta.accepts_batch(pairs)) == want
+        assert [sta.accepts(*p) for p in pairs] == want
+
+    def test_empty_first_tape_and_no_arguments(self):
+        sta = SparseTreeAutomaton(
+            3, 0, exc_left=[0, 3], exc_right=[3, 3], exc_symbol=[1, 4],
+            exc_target=[1, 2], is_accepting=[False, True, True],
+            symbol_arity=2, base_alphabet={0, 1, 2})
+        ref = RefDTA(sta)
+        t = Tree(1, Tree(0), None)
+        for tapes in ((None, t), (t, None), (None, Tree(0))):
+            want = _ref_convolved(ref, tapes)
+            assert sta.accepts(*tapes) == want
+            assert list(sta.accepts_batch([tapes])) == [want]
+        with pytest.raises(ValueError):
+            sta.accepts()
+
+    def test_three_tapes_first_empty(self):
+        sta = SparseTreeAutomaton(
+            2, 0, exc_left=[2], exc_right=[2],      # 2 = BOT (leaf)
+            exc_symbol=[0 * 9 + 1 * 3 + 1], exc_target=[1],
+            is_accepting=[False, True], symbol_arity=3,
+            base_alphabet={0, 1, 2})
+        t = Tree(1)
+        # accepts exactly the leaf letter (0, 1, 1): tape 1 is empty (padding
+        # 0), tapes 2 and 3 carry the label 1.  Not read as an array triple.
+        assert sta.accepts(None, t, t) is True
+        assert sta.accepts(t, None, t) is False
+        assert list(sta.accepts_batch([(None, t, t), (t, None, t)])) == \
+            [True, False]
+
+    def test_labels_outside_the_alphabet_are_rejected(self):
+        s = SparseTreeAutomaton(
+            2, 0, exc_left=[2, 2], exc_right=[2, 1], exc_symbol=[0, 1],
+            exc_target=[1, 1], is_accepting=[False, True], symbol_arity=1,
+            base_alphabet={0, 1})
+        good = Tree(1, None, Tree(0))
+        for lab in (-1, 2, 5, -0.5, 0.9, 1.7, True):
+            bad = ([lab], [-1], [-1])
+            with pytest.raises(ValueError):
+                s.accepts_batch([bad, good])
+            with pytest.raises(ValueError):
+                s.run(*bad)
+        with pytest.raises(ValueError):      # fractional child index
+            s.accepts_batch([([0, 1], [-1, 0.5], [-1, -1])])
+        assert list(s.accepts_batch([good])) == [True]
+
+    def test_malformed_arrays_are_rejected(self):
+        sta = random_sta(random.Random(11))
+        good = tree_to_arrays(Tree(0, Tree(0), Tree(0)),
+                              sta.base_alphabet_frozen)
+        # a child pointing at a later node, and a child pointing out of its
+        # own tree into the previous one
+        forward = (np.array([0, 0]), np.array([1, -1]), np.array([-1, -1]))
+        leak = (np.array([0]), np.array([0]), np.array([-1]))
+        for bad in (forward, leak):
+            with pytest.raises(ValueError):
+                sta.accepts_batch([good, bad])
+        with pytest.raises(ValueError):
+            sta.accepts_batch([(np.array([0, 0]), np.array([-1]),
+                                np.array([-1, -1]))])
+
+
 class TestConvolution:
     def test_convolve_and_padding(self):
         alpha = {'*', 'a', 'b'}

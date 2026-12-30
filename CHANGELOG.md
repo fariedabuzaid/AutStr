@@ -11,6 +11,13 @@ algorithm engineering — see the [README](https://github.com/fariedabuzaid/AutS
 
 ## Unreleased
 
+**Batched acceptance for tree automata.** `SparseTreeAutomaton.accepts_batch`
+decides many trees (`Tree`, pre-encoded arrays, or one `Tree` per tape) in
+one forest evaluation; `run_forest` is the multi-root form of `run`, which is
+now its one-root case. Answers equal the per-tree `accepts`; the empty tree is
+rejected (`accepts(None)` returned an index error before). The tree-class
+benchmark checks the batch against the loop. NumPy only; no JAX path yet.
+
 **Automatic and Cayley-graph-automatic groups.** New module
 `autstr.cayley_automatic`: `cayley_automatic_group(generators, language,
 equality, multipliers)` takes the data of a graph-automatic structure on a

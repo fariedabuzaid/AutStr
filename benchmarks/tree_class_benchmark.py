@@ -105,14 +105,32 @@ def compile_query(cls, phi, label):
     return sta
 
 
-def check_batch(sta, rng, count, vertices, label):
+def check_batch(sta, rng, count, vertices, label, reps=3):
     print(f"\n== Correctness on {count} random members ({label}) ==")
-    wrong = 0
-    for _ in range(count):
-        advice, truth = cw_batch(rng, vertices)
-        if bench.tree_decide(sta, bench.tree_arrays(sta, advice)) != truth:
-            wrong += 1
+    members = [cw_batch(rng, vertices) for _ in range(count)]
+    arrays = [bench.tree_arrays(sta, advice) for advice, _ in members]
+    truth = [t for _, t in members]
+    def timed(fn):
+        fn()                                   # warm-up
+        best = float("inf")
+        for _ in range(max(reps, 1)):
+            t0 = time.perf_counter()
+            result = fn()
+            best = min(best, time.perf_counter() - t0)
+        return result, best
+
+    looped, t_loop = timed(lambda: [bench.tree_decide(sta, a)
+                                    for a in arrays])
+    batched, t_batch = timed(lambda: sta.accepts_batch(arrays).tolist())
+    t_batch = max(t_batch, 1e-9)
+    nodes = sum(len(a[0]) for a in arrays)
+    print(f"  {count} members, {nodes:,} nodes in total")
+    print(f"  loop of run:   {t_loop * 1000:9.1f} ms")
+    print(f"  accepts_batch: {t_batch * 1000:9.1f} ms "
+          f"({t_loop / t_batch:.1f}x)")
+    wrong = sum(a != b for a, b in zip(looped, truth))
     print(f"  {count - wrong}/{count} agree with the ground truth")
+    assert batched == looped, "batched and single decisions differ"
     assert wrong == 0, "the compiled automaton disagrees with the ground truth"
 
 
@@ -129,8 +147,8 @@ def main():
     bench.run_tree_scaling(two_col, cw_scale, sizes,
                            "two-colourability over clique-width 2",
                            reps=cfg["reps"])
-    check_batch(two_col, rng, min(cfg["batch"] // 20 or 1, 200), 40,
-                "clique-width 2")
+    count = 200 if args.batch is None else args.batch   # explicit flag wins
+    check_batch(two_col, rng, count, 40, "clique-width 2", reps=cfg["reps"])
 
     print("\nTree-width <= 1")
     tw = TreeWidthClass(1)
