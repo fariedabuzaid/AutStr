@@ -404,9 +404,13 @@ class AutomaticPresentation(DeferredRelations):
 
         Entry ``n`` is the number of assignments of the free variables of
         `phi` (domain words, *not* equivalence classes: a quotient presentation
-        counts representatives) whose longest component has length ``n``
-        (Blumensath, arXiv:2505.22821, Def. 3.1), for ``n = 0..n_max``. Exact
-        integers. A sentence has no free variable: its single (empty) tuple has
+        counts representatives) whose longest component has length exactly
+        ``n``, for ``n = 0..n_max``. Exact integers. The norm of a tuple (the
+        maximum of its component lengths, i.e. the length of its canonical
+        convolution) is this library's convention: it extends the element
+        length ``‖a‖`` of Blumensath (arXiv:2505.22821, Section 2), whose
+        Def. 3.1 counts elements with ``‖a‖ <= n``, the cumulative sum of
+        this count (for a unary relation). A sentence has no free variable: its single (empty) tuple has
         norm 0, so the result is ``[1, 0, ...]`` if it holds and all zeros
         otherwise.
 
@@ -425,8 +429,9 @@ class AutomaticPresentation(DeferredRelations):
         as in `count`: ``'finite'``, ``('polynomial', d)`` (the count by norm
         is O(n^d) and the cumulative count Theta(n^(d+1)); the count itself
         can be 0 for infinitely many n when cycles have period > 1) or
-        ``'exponential'``. Gawrychowski et al., arXiv:0711.4990, Thm. 5 and
-        Lemma 8. A sentence is ``'finite'``. Growth only *refutes*
+        ``'exponential'``. Krieger, Rampersad, Shallit, arXiv:0711.4990, Thm. 5 (degree)
+        and Section 3.2 after Lemma 8 (the classes r = 0 / 1 / > 1 of the
+        spectral radius; Lemma 8 itself is the Θ(r^m m^(d-1)) bound). A sentence is ``'finite'``. Growth only *refutes*
         presentability claims; this method does not decide any.
         """
         if isinstance(phi, str):

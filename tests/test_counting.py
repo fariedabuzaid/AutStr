@@ -3,7 +3,7 @@
 References: brute-force enumeration of the tuples (values are enumerated
 directly in Python, the norm is the longest binary encoding), brute-force
 counts of words of random DFAs, and the Perron-Frobenius criterion of
-Gawrychowski et al. (arXiv:0711.4990, Lemma 8) on the transition matrix.
+Krieger, Rampersad, Shallit (arXiv:0711.4990, §3.2 after Lemma 8) on the transition matrix.
 """
 import itertools as it
 import random
@@ -68,6 +68,25 @@ class TestCountByLength:
         # three letters: the bit pattern 11 is not a letter and must not count
         dfa = regex_dfa([0], {0: {'a': 0, 'b': 0, 'c': 0}}, 0, [0], 'abc')
         assert count_by_length(dfa, 4) == [3 ** n for n in range(5)]
+
+    def test_dead_states_are_not_counted_into(self, monkeypatch):
+        # Only the empty word is accepted; state 1 is a rejecting sink that
+        # would accumulate 2^n paths. The DP must not follow paths into it.
+        import autstr.utils.automata_tools as at
+        dfa = regex_dfa([0, 1], {0: {'a': 1, 'b': 1}, 1: {'a': 1, 'b': 1}},
+                        0, [0], 'ab')
+        biggest = [0]
+
+        class Mult(int):
+            def __rmul__(self, other):
+                biggest[0] = max(biggest[0], int(other) * int(self))
+                return int(other) * int(self)
+
+        real = at._transition_counts
+        monkeypatch.setattr(at, '_transition_counts', lambda d: [
+            {t: Mult(m) for t, m in row.items()} for row in real(d)])
+        assert at.count_by_length(dfa, 300) == [1] + [0] * 300
+        assert biggest[0] < 2 ** 8
 
     def test_big_integers(self):
         dfa = regex_dfa([0], {0: {'a': 0, 'b': 0}}, 0, [0], 'ab')

@@ -390,16 +390,12 @@ class Relation:
         n = 0..n_max (word engine, single structures). A relation without
         variables has the one empty tuple, of norm 0."""
         n_max = check_n_max(n_max)
-        if not self.variables:
-            return [int(not self.is_empty())] + [0] * n_max
-        return self.ctx.backend.count(self.dfa, n_max)
+        return self.ctx.backend.count(self.dfa, n_max, self.arity)
 
     def growth(self):
         """Growth class of the relation by norm: 'finite',
         ('polynomial', degree) or 'exponential'."""
-        if not self.variables:
-            return 'finite'
-        return self.ctx.backend.growth(self.dfa)
+        return self.ctx.backend.growth(self.dfa, self.arity)
 
     def reorder(self, variables: Sequence[str]) -> 'Relation':
         """The same relation with its tapes permuted into the given order."""

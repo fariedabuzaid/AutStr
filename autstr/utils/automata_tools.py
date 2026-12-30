@@ -651,9 +651,9 @@ def count_by_length(dfa: SparseDFA, n_max: int) -> List[int]:
     A word is a sequence of convolution symbols, so for a relation automaton
     this counts *spellings*; use `count_tuples_by_norm` to count tuples.
     Own construction (the standard transfer-matrix count of a regular
-    language; see Gawrychowski, Krieger, Rampersad, Shallit, "Finding the
-    growth rate of a regular language in polynomial time", DLT 2008,
-    arXiv:0711.4990, for the growth classes of these sequences).
+    language; see Krieger, Rampersad, Shallit, "Finding the growth rate of a
+    regular language in polynomial time", arXiv:0711.4990 (2007), for the
+    growth classes of these sequences).
 
     :param dfa: the automaton.
     :param n_max: largest length, ``>= 0``.
@@ -665,6 +665,13 @@ def count_by_length(dfa: SparseDFA, n_max: int) -> List[int]:
     n_max = check_n_max(n_max)
     counts = _transition_counts(dfa)
     accepting = [bool(a) for a in dfa.is_accepting]
+    # Paths into states that cannot reach acceptance never contribute; drop
+    # them so that dead sinks do not accumulate huge big-integer counts.
+    useful = _useful_states(dfa, counts)
+    if dfa.start_state not in useful:
+        return [0] * (n_max + 1)
+    counts = [{t: m for t, m in counts[q].items() if t in useful}
+              if q in useful else {} for q in range(dfa.num_states)]
     # paths[q] = number of words of the current length leading start -> q
     paths = {dfa.start_state: 1}
     result = []
@@ -765,12 +772,13 @@ def growth_class(dfa: SparseDFA):
     single simple cycle (every state has exactly one letter leading inside
     the component); the degree is the maximal number of such cyclic
     components on a path from the start to an accepting state, minus one.
-    Gawrychowski, Krieger, Rampersad, Shallit, "Finding the growth rate of a
-    regular language in polynomial time", DLT 2008, arXiv:0711.4990
-    (Theorem 5 for the degree, Lemma 8 for the three classes via the
-    Perron-Frobenius eigenvalue); Blumensath, "Simple Classes of Automatic
+    Krieger, Rampersad, Shallit, "Finding the growth rate of a regular
+    language in polynomial time", arXiv:0711.4990 (2007)
+    (Theorem 5 for the degree; Section 3.2 after Lemma 8 for the three
+    classes by spectral radius r = 0 / 1 / > 1, Lemma 8 being the
+    Theta(r^m m^(d-1)) bound); Blumensath, "Simple Classes of Automatic
     Structures", LMCS 22(1), 2026, arXiv:2505.22821, Def. 3.1 (polynomial
-    growth, counted by word length) and Theorem 3.2.
+    growth of a language, counted cumulatively: words of length <= n).
 
     :param dfa: the automaton (for a relation use `AutomaticPresentation.growth`,
         which first restricts to canonical convolutions).
@@ -818,7 +826,10 @@ def count_tuples_by_norm(dfa: SparseDFA, n_max: int,
     expands its operands without a domain restriction), so
     `AutomaticPresentation.count` intersects with the padded domain product
     first.
-    The norm is the one of Blumensath, arXiv:2505.22821, Def. 3.1.
+    The norm of a tuple (longest component, counted for exactly ``n``) is this
+    library's convention, extending the element length of Blumensath,
+    arXiv:2505.22821, Section 2; his Def. 3.1 counts ``<= n``, the cumulative
+    sum of this result.
     """
     return count_by_length(canonical(dfa, padding_symbol), n_max)
 

@@ -13,12 +13,13 @@ algorithm engineering — see the [README](https://github.com/fariedabuzaid/AutS
 
 **Counting and growth of definable relations.** `AutomaticPresentation.count(phi, n_max)`
 (and `Formula.count`, `Relation.count`) returns the exact number of satisfying tuples whose longest
-component has length n, for n = 0..n_max (the norm of Blumensath, arXiv:2505.22821, Def. 3.1);
+component has length exactly n, for n = 0..n_max (the tuple norm is this library's convention, extending
+Blumensath's element length, arXiv:2505.22821 §2; his Def. 3.1 counts length ≤ n, the cumulative sum);
 the relation is first intersected with the padded domain product (a disjunction's automaton may accept
 non-elements and malformed convolutions); `n_max` must be a non-negative `int`.
 `growth(phi)` classifies the relation as `'finite'`, `('polynomial', d)` (count by norm O(n^d),
 cumulative count Θ(n^(d+1)); the count itself may vanish for periodic languages) or `'exponential'`
-(Gawrychowski–Krieger–Rampersad–Shallit, arXiv:0711.4990, Thm 5 and Lemma 8). Building blocks in
+(Krieger–Rampersad–Shallit, arXiv:0711.4990 (2007), Thm 5 for the degree, §3.2 after Lemma 8 for the classes). Building blocks in
 `utils.automata_tools`: `count_by_length`, `count_tuples_by_norm`, `growth_class`. Quotient
 presentations count representatives (domain words), not classes. Word engine, single structures only.
 Tests compare with direct enumeration of tuples, brute-force word counts of random DFAs and the

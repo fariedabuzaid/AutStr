@@ -88,6 +88,19 @@ class TestSentences:
             assert relation.contains(x=a, y=b) == (b % a == 0), (a, b)
 
 
+class TestCountingIsWordEngineOnly:
+    def test_closed_formula_raises_like_open_ones(self, S):
+        x, y, z = S.vars('x y z')
+        closed = (x * y).eq(z).implies((y * x).eq(z)).all('x y z').evaluate()
+        assert closed.arity == 0
+        with pytest.raises(NotImplementedError):
+            closed.count(2)
+        with pytest.raises(NotImplementedError):
+            closed.growth()
+        with pytest.raises(NotImplementedError):
+            (x * y).eq(z).evaluate().count(2)
+
+
 class TestFiniteness:
     """Finiteness is a question about tuples, so the canonical convolutions
     have to be taken first."""
