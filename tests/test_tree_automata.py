@@ -461,6 +461,52 @@ class TestAcceptsBatch:
             s.accepts_batch([([0, 1], [-1, 0.5], [-1, -1])])
         assert list(s.accepts_batch([good])) == [True]
 
+    def test_uint64_child_beyond_int64_is_rejected(self):
+        """2**64-1 must not wrap to -1 (= absent child)."""
+        s = SparseTreeAutomaton(
+            2, 0, exc_left=[2], exc_right=[2], exc_symbol=[0],
+            exc_target=[1], is_accepting=[False, True], symbol_arity=1,
+            base_alphabet={0, 1})
+        huge = np.array([2**64 - 1], dtype=np.uint64)
+        with pytest.raises(ValueError):
+            s.accepts_batch([(np.array([0]), huge, np.array([-1]))])
+        with pytest.raises(ValueError):
+            s.run(np.array([0]), np.array([-1]), huge)
+        ok = (np.array([0]), np.array([-1], dtype=np.int64),
+              np.array([-1], dtype=np.int64))
+        assert list(s.accepts_batch([ok])) == [True]
+
+    def test_run_and_run_forest_validate_order_and_roots(self):
+        s = SparseTreeAutomaton(
+            2, 0, exc_left=[2], exc_right=[2], exc_symbol=[0],
+            exc_target=[1], is_accepting=[False, True], symbol_arity=1,
+            base_alphabet={0, 1})
+        for args in (([0, 0], [1, -1], [-1, -1]),     # forward pointer
+                     ([0, 0], [-5, -1], [-1, -1]),    # child below -1
+                     ([0, 0], [0, -1], [-1, -1]),     # self pointer
+                     ([0, 0], [-1, -1], [-1, 1]),     # forward on the right
+                     ([0, 0], [-1], [-1, -1])):       # length mismatch
+            with pytest.raises(ValueError):
+                s.run(*args)
+        # a child pointing into the neighbouring tree of a forest
+        with pytest.raises(ValueError):
+            s.run_forest([0, 0], [-1, 0], [-1, -1], [0, 5])
+        for roots in ([-1], [1], [0, 1]):
+            with pytest.raises(ValueError):
+                s.run_forest([0], [-1], [-1], roots)
+        for roots in ([0.9], [True], np.array([0.5])):    # no truncation
+            with pytest.raises(ValueError):
+                s.run_forest([0, 0], [-1, 0], [-1, -1], roots)
+        with pytest.raises(ValueError):               # empty tree has no root
+            s.run([], [], [])
+        assert s.run([0], [-1], [-1]) == 1
+        assert list(s.run_forest([0, 0], [-1, 0], [-1, -1], [0, 1])) == [1, 0]
+
+    def test_int64_input_is_not_copied(self):
+        from autstr.sparse_tree_automata import _as_index_array
+        a = np.array([0, 1, -1], dtype=np.int64)
+        assert np.shares_memory(_as_index_array(a, "x"), a)
+
     def test_malformed_arrays_are_rejected(self):
         sta = random_sta(random.Random(11))
         good = tree_to_arrays(Tree(0, Tree(0), Tree(0)),

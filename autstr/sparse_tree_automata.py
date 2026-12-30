@@ -149,7 +149,10 @@ def _as_index_array(values, name: str) -> np.ndarray:
     arr = np.asarray(values)
     if arr.size and not np.issubdtype(arr.dtype, np.integer):
         raise ValueError(f"{name} must be integers, got dtype {arr.dtype}")
-    return arr.astype(np.int64)
+    if (arr.size and arr.dtype.kind == 'u' and arr.dtype.itemsize == 8
+            and int(arr.max()) > np.iinfo(np.int64).max):
+        raise ValueError(f"{name} has values outside the int64 range")
+    return arr.astype(np.int64, copy=False)
 
 
 class SparseTreeAutomaton:
@@ -332,12 +335,21 @@ class SparseTreeAutomaton:
         labels = _as_index_array(labels, "labels")
         lefts = _as_index_array(lefts, "lefts")
         rights = _as_index_array(rights, "rights")
-        roots = np.asarray(roots, dtype=np.int64)
+        roots = _as_index_array(roots, "roots")
 
         n = len(labels)
         if n and np.any((labels < 0) | (labels >= self.num_symbols)):
             raise ValueError("label outside the alphabet "
                              f"[0, {self.num_symbols})")
+        if not len(lefts) == len(rights) == n:
+            raise ValueError("labels, lefts and rights differ in length")
+        position = np.arange(n)
+        for kids in (lefts, rights):    # a child precedes its parent
+            if np.any((kids < -1) | (kids >= position)):
+                raise ValueError(
+                    "tree arrays are not in a valid child-first order")
+        if roots.ndim != 1 or np.any((roots < 0) | (roots >= n)):
+            raise ValueError(f"root outside [0, {n})")
         states = np.full(n + 1, -1, dtype=np.int64)   # slot n aliases BOT
         pending = np.ones(n, dtype=bool)
         child_l = np.where(lefts < 0, n, lefts)       # -1 -> resolved BOT slot
