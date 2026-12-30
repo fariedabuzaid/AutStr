@@ -9,6 +9,9 @@ on:
     branches:
       - 'main'
       - 'dev'
+  # The implementation agent dispatches a build for a revised PR branch
+  # (pushes by Actions start no workflows); only pushes to main deploy.
+  workflow_dispatch:
 
 # Least privilege by default: everything gets read-only access. The deploy job
 # grants itself the pages/id-token scopes it needs to publish through GitHub's

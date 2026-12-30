@@ -3,6 +3,11 @@
 # literature, efficiency improvements and transfer of techniques between
 # modules. Runs on the 1st of each month and on demand.
 #
+# Each proposal carries a complexity rating; the `file` job turns it into the
+# label `complexity:<low|medium|high>`, which selects the model of the
+# implementation agent (implement.yml: high or unrated -> Opus, else Sonnet).
+# A maintainer can change the label before adding `agent-ready`.
+#
 # Authentication: an OAuth token of the maintainer's *private* Claude
 # subscription, created with `claude setup-token` and stored as the repository
 # secret CLAUDE_CODE_OAUTH_TOKEN. Runs count against that subscription.
@@ -20,7 +25,7 @@ name: Scout
 
 on:
   schedule:
-    - cron: "0 5 1 * *"  # 1st of each month, 05:00 UTC
+    - cron: "17 5 1 * *"  # 1st of each month, 05:17 UTC (off the full hour, which GitHub drops under load)
   workflow_dispatch:
     inputs:
       max_issues:
@@ -109,6 +114,13 @@ jobs:
                    help on the existing benchmarks.
                ${{ inputs.focus && format('Focus of this run, set by the maintainer: {0}', inputs.focus) || '' }}
 
+               Search thoroughly before you decide. You have ample time and turns; do
+               not stop early to save them. For (b), run at least 10 searches with
+               varied terms across the topics above, look at the proceedings and the
+               authors' pages directly, not only at arXiv, and follow the references
+               and citations of relevant papers. Prefer peer-reviewed work; for a
+               preprint, check for a published version and cite that if it exists.
+
             3. Drop everything that MISSION.md puts out of scope (ω-automatic structures,
                Kronecker graphs, ...) or that the library already implements. Check
                duplicates against all existing issues, open and closed: they are in
@@ -132,14 +144,33 @@ jobs:
                `kind:<kind>`; you have no shell and no other way to create issues.
                Use the headings of .github/ISSUE_TEMPLATE/proposal.yml: Kind,
                Source, What, Verified claims, Why it fits the mission, What it adds,
-               Implementation sketch, Test and benchmark plan. Each proposal must be
+               Implementation sketch, Test and benchmark plan, Complexity. Each proposal must be
                implementable in one pull request; split larger topics and file the first
                step. Give the independent reference the tests will check against.
                If you find wrong or missing entries in docs/landscape.md, you may spend one
                of the issues on a kind:landscape proposal listing the exact changes with
                sources.
 
-            6. If nothing qualifies, write no file. Quality beats quantity; a wrong proposal
+            6. End each proposal with the section `## Complexity`. Its first line is
+               exactly `Rating: low`, `Rating: medium` or `Rating: high`; then two to
+               four sentences on why. The rating chooses the model of the
+               implementation agent (high: the stronger model), so judge how hard it
+               is to get the change right, not how long it is:
+               - low: self-contained, follows an existing pattern of the library
+                 closely (a new structure from existing building blocks, a port
+                 between the engines that mirrors existing code), few edge cases.
+               - medium: a new module or class with its own automata or formulas,
+                 a new public API with input validation, or an engine change whose
+                 result can be checked against an existing routine.
+               - high: new mathematical machinery (constructions or encodings not
+                 yet in the library, automata that must be proved correct), results
+                 whose correctness tests cannot fully establish (decidability,
+                 definability, minimality claims), or changes across several
+                 modules or both engines.
+               Also list the risks the implementer must watch for (empty or trivial
+               cases, inputs outside the language, cost of quantifiers, claims in the
+               docs), as they would appear in a code review.
+            7. If nothing qualifies, write no file. Quality beats quantity; a wrong proposal
                costs the maintainer time.
 
             Finish with a short summary of what you searched, what you filed and what you
@@ -195,6 +226,9 @@ jobs:
           gh label create kind:efficiency  --color c5def5 --description "Algorithmic or engineering speed-up" 2>/dev/null || true
           gh label create kind:transfer    --color c5def5 --description "Transfer between modules / refactoring" 2>/dev/null || true
           gh label create kind:landscape   --color c5def5 --description "Change to docs/landscape.md" 2>/dev/null || true
+          gh label create complexity:low    --color c2e0c6 --description "Scout rating; the implementation agent uses Sonnet" 2>/dev/null || true
+          gh label create complexity:medium --color fbca04 --description "Scout rating; the implementation agent uses Sonnet" 2>/dev/null || true
+          gh label create complexity:high   --color d93f0b --description "Scout rating; the implementation agent uses Opus" 2>/dev/null || true
 
       - name: File the proposals
         run: |
@@ -229,8 +263,14 @@ jobs:
                   continue
               if len(body) > 60000:
                   body = body[:60000] + "\n\n[truncated]"
+              labels = ["proposal", f"kind:{kind}"]
+              rating = re.search(r"^##\s*Complexity\s*\n+\s*Rating:\s*(low|medium|high)\b", body, re.M | re.I)
+              if rating:
+                  labels.append(f"complexity:{rating.group(1).lower()}")
+              else:
+                  print(f"::warning::{name}: no complexity rating; the implementation agent will use Opus")
               url = subprocess.run(
-                  ["gh", "issue", "create", "--label", "proposal", "--label", f"kind:{kind}",
+                  ["gh", "issue", "create", "--label", ",".join(labels),
                    "--title", title, "--body-file", "-"],
                   input=body + "\n", text=True, capture_output=True, check=True).stdout.strip()
               print(f"filed {url}")
