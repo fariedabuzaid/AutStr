@@ -772,13 +772,31 @@ def growth_class(dfa: SparseDFA):
     single simple cycle (every state has exactly one letter leading inside
     the component); the degree is the maximal number of such cyclic
     components on a path from the start to an accepting state, minus one.
-    Krieger, Rampersad, Shallit, "Finding the growth rate of a regular
-    language in polynomial time", arXiv:0711.4990 (2007)
-    (Theorem 5 for the degree; Section 3.2 after Lemma 8 for the three
-    classes by spectral radius r = 0 / 1 / > 1, Lemma 8 being the
-    Theta(r^m m^(d-1)) bound); Blumensath, "Simple Classes of Automatic
-    Structures", LMCS 22(1), 2026, arXiv:2505.22821, Def. 3.1 (polynomial
-    growth of a language, counted cumulatively: words of length <= n).
+    Sources and conventions. Krieger, Rampersad, Shallit, "Finding the growth
+    rate of a regular language in polynomial time", arXiv:0711.4990 (2007; an
+    earlier three-author version, the DLT 2008 / IJFCS 2010 paper of
+    Gawrychowski, Krieger, Rampersad, Shallit extends it and was not read):
+    growth is the number of words of
+    length *exactly* m; for a trim DFA (every state reachable and
+    co-reachable, Section 2) of polynomial growth the order is
+    Theta(m^(k-1)) with k the maximal number of cycles on a path from the
+    start to an accepting state (Thm 5, Section 3.1), which is our degree
+    ``d = k - 1``. The paper states Theta(m^(k-1)) without qualification; for
+    the count of words of exactly length m this holds in general only as an
+    upper bound, since the count can vanish at infinitely many m (``(aa)*``
+    with only the start state accepting). So we state O(n^d) for the count
+    by length and Theta(n^(d+1)) for the cumulative count. The paper does not state
+    "polynomial iff every cyclic SCC is a simple cycle" as such: it derives
+    disjoint simple cycles from commutativity of each L_q (Lemmas 3, 4);
+    the SCC formulation is ours (a standard equivalent; the tests check it
+    against the spectral radius of the transition matrix), and
+    `growth_class` trims first. The three classes come from
+    the spectral radius r = 0 / 1 / > 1 (Section 3.2 after Lemma 8, Lemma 8
+    being the Theta(r^m m^(d-1)) bound with d the dominating Jordan block).
+    Blumensath, "Simple Classes of Automatic Structures", LMCS 22(1), 2026,
+    arXiv:2505.22821, Def. 3.1 defines polynomial growth *cumulatively*
+    (words of length <= n bounded by a polynomial); a count by length that is
+    O(n^d) gives a cumulative count O(n^(d+1)), the same notion.
 
     :param dfa: the automaton (for a relation use `AutomaticPresentation.growth`,
         which first restricts to canonical convolutions).
@@ -827,9 +845,14 @@ def count_tuples_by_norm(dfa: SparseDFA, n_max: int,
     `AutomaticPresentation.count` intersects with the padded domain product
     first.
     The norm of a tuple (longest component, counted for exactly ``n``) is this
-    library's convention, extending the element length of Blumensath,
-    arXiv:2505.22821, Section 2; his Def. 3.1 counts ``<= n``, the cumulative
-    sum of this result.
+    library's convention. Blumensath, arXiv:2505.22821 (LMCS 22(1), 2026),
+    defines only the length ``‖a‖`` of a single element (Section 2, after
+    Def. 2.1) and counts elements with ``‖a‖ <= n`` (Def. 3.1, the cumulative
+    sum of this result). He writes ``‖ā‖`` for tuples (Lemma 5.2) without
+    defining it; the maximum of the component lengths, the convolution length
+    of Def. 2.1(a) (``max |w_i|``), is the reading consistent with the paper
+    (its proofs combine lengths with ``max``) and is our convention; a sum
+    norm would give other counts.
     """
     return count_by_length(canonical(dfa, padding_symbol), n_max)
 

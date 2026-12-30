@@ -278,6 +278,19 @@ class TestPolynomialDegrees:
         degrees = {_cycle_dag(random.Random(s))[1] for s in range(40)}
         assert {0, 1, 2} <= degrees
 
+    def test_krieger_rampersad_shallit_form(self):
+        # x1 y1* x2 y2* x3 with k = 2 cycles on the path: order Theta(m^(k-1))
+        # (arXiv:0711.4990, Sect. 3.1), i.e. our ('polynomial', k - 1) = 1.
+        # Words a b^i c d^j e of length m: i + j = m - 3, so m - 2 of them.
+        t = {0: {'a': 1, 'b': 5, 'c': 5, 'd': 5, 'e': 5},
+             1: {'a': 5, 'b': 1, 'c': 2, 'd': 5, 'e': 5},
+             2: {'a': 5, 'b': 5, 'c': 5, 'd': 2, 'e': 3},
+             3: {s: 5 for s in 'abcde'}, 5: {s: 5 for s in 'abcde'}}
+        t[4] = {s: 5 for s in 'abcde'}
+        dfa = regex_dfa([0, 1, 2, 3, 4, 5], t, 0, [3], 'abcde')
+        assert growth_class(dfa) == ('polynomial', 1)
+        assert count_by_length(dfa, 8) == [0, 0, 0, 1, 2, 3, 4, 5, 6]
+
     def test_periodic_language_even_length(self):
         # (aa)*: count 1,0,1,0,... ; degree 0
         dfa = regex_dfa([0, 1], {0: {'a': 1}, 1: {'a': 0}}, 0, [0], 'a')
@@ -291,6 +304,18 @@ class TestPolynomialDegrees:
         assert growth_class(dfa) == ('polynomial', 0)
         assert count_by_length(dfa, 60)[60] == 0
         assert abs(_slope(dfa) - 1) < 0.05
+
+    def test_mixed_period_blocks_not_aperiodic(self):
+        # x(bb)*y(ccc)*: cycles of length 2 and 3, yet the count is eventually
+        # positive and Theta(m): periodicity is not what limits the Theta claim.
+        t = {0: {'x': 1}, 1: {'b': 2, 'y': 3}, 2: {'b': 1},
+             3: {'c': 4}, 4: {'c': 5}, 5: {'c': 3}}
+        dfa = regex_dfa(range(7), {q: {**{s: 6 for s in 'xbyc'}, **r}
+                                   for q, r in {**t, 6: {}}.items()},
+                        0, [3], 'xbyc')
+        assert growth_class(dfa) == ('polynomial', 1)
+        assert count_by_length(dfa, 20) == [
+            0, 0, 1, 0, 1, 1, 1, 1, 2, 1, 2, 2, 2, 2, 3, 2, 3, 3, 3, 3, 4]
 
     def test_periodic_two_blocks(self):
         # (aa)*(bb)*: degree 1, count (n/2 + 1) for even n, 0 for odd n
