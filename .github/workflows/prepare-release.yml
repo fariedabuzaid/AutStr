@@ -95,7 +95,7 @@ jobs:
         run: |
           mkdir -p .agent && echo '.agent/' >> .git/info/exclude
           python3 -I - .agent/task.md <<'EOF'
-          import os, re, subprocess, sys
+          import datetime, os, re, subprocess, sys
           def git(*a):
               return subprocess.run(["git", *a], capture_output=True, text=True, check=True).stdout.strip()
           current = re.search(r'^version = "([^"]+)"', open("pyproject.toml").read(), re.M).group(1)
@@ -106,12 +106,13 @@ jobs:
           notes = os.environ["NOTES_INPUT"].strip()
           parts = [
               "# Release task\n",
+              f"Today: {datetime.date.today().isoformat()}",
               f"Current version (pyproject.toml): {current}",
               f"Last release tag: {last}",
               "",
               ("Version: **auto**. Propose the version yourself (see the prompt)."
                if version in ("", "auto") else
-               f"Version: **{version}**, set by the maintainer. Use exactly this version."),
+               f"Version: **{version.lstrip('v')}**, set by the maintainer. Use exactly this version."),
               "",
               "## Notes from the maintainer for this release",
               "",
@@ -140,14 +141,15 @@ jobs:
             --permission-mode default
             --setting-sources user
             --mcp-config ${{ runner.temp }}/sbx-mcp.json
+            --strict-mcp-config
             --allowedTools "Read,Glob,Grep,Edit(./**),WebFetch,mcp__sbx__run"
           prompt: |
             You are the release agent of the repository ${{ github.repository }}, a
             library of word- and tree-automatic structures. Prepare the next release
-            from the current dev branch. .agent/task.md has the current version, the
-            last tag, the history since then and the maintainer's notes for this
-            release. Follow those notes; where they conflict with this prompt, the
-            notes win.
+            from the current dev branch. .agent/task.md has today's date, the
+            current version, the last tag, the history since then and the
+            maintainer's notes for this release. Follow those notes; where they
+            conflict with this prompt, the notes win.
 
             1. Version. If .agent/task.md gives a version, use it. Otherwise propose one
                by semantic versioning as CHANGELOG.md defines it: major when existing
@@ -209,8 +211,13 @@ jobs:
           cp --no-dereference .agent/pr_body.md .agent/version.txt "$RUNNER_TEMP/out/"
           git add -A
           if git diff --cached --quiet; then echo "::error::the agent made no changes"; exit 1; fi
-          git diff --cached --name-only --no-renames -z | python3 -I -c 'import re, sys; bad = [p for p in sys.stdin.buffer.read().decode("utf-8", "surrogateescape").split("\0") if re.match(r"\.github/|pyproject\.toml$|uv\.lock$|poetry\.lock$|autstr/_version\.py$|CITATION\.cff$", p)]; print(*bad, sep="\n"); sys.exit(1 if bad else 0)' \
+          git diff --cached --name-only --no-renames -z | python3 -I -c 'import re, sys; bad = [p for p in sys.stdin.buffer.read().decode("utf-8", "surrogateescape").split("\0") if re.match(r"(\.github|\.agent|\.claude)(/|$)|\.mcp\.json$|pyproject\.toml$|uv\.lock$|poetry\.lock$|autstr/_version\.py$|CITATION\.cff$", p)]; print(*bad, sep="\n"); sys.exit(1 if bad else 0)' \
             || { echo "::error::the agent changed files it must not touch (listed above)"; exit 1; }
+          # No symlinks or submodules: the release workflows read the release
+          # files with a token in their environment (#87, .github/release_notes.py).
+          if git diff --cached --raw --no-renames | awk -F'\t' '{split($1, m, " ")} m[2] ~ /^(120000|160000)$/ {print $2; bad=1} END {exit !bad}'; then
+            echo "::error::the patch adds symlinks or submodules (listed above)"; exit 1
+          fi
           git diff --cached --stat
           git diff --cached --binary > "$RUNNER_TEMP/out/agent.patch"
 
@@ -257,28 +264,42 @@ jobs:
         id: version
         run: |
           git apply --index "$RUNNER_TEMP/out/agent.patch"
-          git diff --cached --name-only --no-renames -z | python3 -I -c 'import re, sys; bad = [p for p in sys.stdin.buffer.read().decode("utf-8", "surrogateescape").split("\0") if re.match(r"\.github/|pyproject\.toml$|uv\.lock$|poetry\.lock$|autstr/_version\.py$|CITATION\.cff$", p)]; print(*bad, sep="\n"); sys.exit(1 if bad else 0)' \
+          git diff --cached --name-only --no-renames -z | python3 -I -c 'import re, sys; bad = [p for p in sys.stdin.buffer.read().decode("utf-8", "surrogateescape").split("\0") if re.match(r"(\.github|\.agent|\.claude)(/|$)|\.mcp\.json$|pyproject\.toml$|uv\.lock$|poetry\.lock$|autstr/_version\.py$|CITATION\.cff$", p)]; print(*bad, sep="\n"); sys.exit(1 if bad else 0)' \
             || { echo "::error::the patch changes files the agent must not touch (listed above)"; exit 1; }
+          # No symlinks or submodules: the release workflows read the release
+          # files with a token in their environment (#87, .github/release_notes.py).
+          if git diff --cached --raw --no-renames | awk -F'\t' '{split($1, m, " ")} m[2] ~ /^(120000|160000)$/ {print $2; bad=1} END {exit !bad}'; then
+            echo "::error::the patch adds symlinks or submodules (listed above)"; exit 1
+          fi
           python3 -I - "$RUNNER_TEMP/out/version.txt" <<'EOF'
           import datetime, os, re, sys
+          # Every repository file this step reads or writes goes through
+          # safe_read: the symlink check above covers only the patch, not
+          # links that are already on dev (#88 review).
+          sys.path.insert(0, ".github")
+          from release_notes import announcement, changelog_section, safe_read
           proposed = open(sys.argv[1]).read().strip()
           given = os.environ["VERSION_INPUT"].strip()
           version = proposed if given in ("", "auto") else given.lstrip("v")
           if not re.fullmatch(r"\d+\.\d+\.\d+", version):
               sys.exit(f"::error::not a version: {version!r}")
-          pyproject = open("pyproject.toml").read()
+          pyproject = safe_read("pyproject.toml")
           current = re.search(r'^version = "([^"]+)"', pyproject, re.M).group(1)
           if tuple(map(int, version.split("."))) <= tuple(map(int, current.split("."))):
               sys.exit(f"::error::version {version} is not newer than {current}")
-          changelog = open("CHANGELOG.md").read()
+          changelog = safe_read("CHANGELOG.md")
           if not re.search(rf"^## v{re.escape(version)} — ", changelog, re.M):
               sys.exit(f"::error::CHANGELOG.md has no section '## v{version} — ...'")
           if re.search(r"^## Unreleased", changelog, re.M):
               sys.exit("::error::CHANGELOG.md still has an Unreleased section")
-          if not os.path.isfile(f"docs/announcements/v{version}.md"):
+          if not os.path.lexists(f"docs/announcements/v{version}.md"):
               sys.exit(f"::error::docs/announcements/v{version}.md is missing")
+          # What release.yml and announce.yml will read, checked before any
+          # version file is written.
+          changelog_section(version)
+          announcement(version)
           def sub(path, pattern, repl):
-              text = open(path).read()
+              text = safe_read(path)
               new, n = re.subn(pattern, repl, text, count=1, flags=re.M)
               if n != 1:
                   sys.exit(f"::error::no version field in {path}")

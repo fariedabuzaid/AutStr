@@ -69,6 +69,7 @@ jobs:
       github.event.pull_request.merged == true &&
       github.event.pull_request.base.ref == 'main' &&
       github.event.pull_request.head.ref == 'dev' &&
+      github.event.pull_request.head.repo.full_name == github.repository &&
       startsWith(github.event.pull_request.title, 'Release v')
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -91,7 +92,7 @@ jobs:
             echo "::error::a release v$version exists already"; exit 1
           fi
           python3 -I .github/release_notes.py "$version" > "$RUNNER_TEMP/notes.md"
-          title=$(sed -n '1s/^# //p' "docs/announcements/v$version.md" 2>/dev/null)
+          title=$(python3 -I .github/release_notes.py --title "$version")
           gh release create "v$version" --draft --target "$MERGE_SHA" \
             --title "v$version${title:+ — $title}" --notes-file "$RUNNER_TEMP/notes.md"
           echo "Draft release v$version created; publish it on the Releases page." >> "$GITHUB_STEP_SUMMARY"

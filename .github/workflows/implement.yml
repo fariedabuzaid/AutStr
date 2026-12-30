@@ -112,10 +112,14 @@ jobs:
           EVENT_BODY: ${{ github.event.issue.body }}
         run: |
           # The agent's files live in .agent/ inside the workspace (Claude's file
-          # tools may not leave it); git ignores the directory.
-          mkdir -p .agent && echo '.agent/' >> .git/info/exclude
+          # tools may not leave it); git ignores the directory. A tracked .agent
+          # could hold symlinks that redirect the writes below.
+          if [ -e .agent ] || [ -L .agent ] || [ -n "$(git ls-files .agent)" ]; then
+            echo "::error::the checked-out tree contains .agent; remove it from dev"; exit 1
+          fi
+          mkdir .agent && echo '.agent/' >> .git/info/exclude
           gh issue view "$ISSUE" --json number,title,body,labels,comments > "$RUNNER_TEMP/issue.json"
-          python3 - "$RUNNER_TEMP/issue.json" .agent/task.md <<'EOF'
+          python3 -I - "$RUNNER_TEMP/issue.json" .agent/task.md <<'EOF'
           import json, os, sys
           issue = json.load(open(sys.argv[1]))
           if os.environ["EVENT_NAME"] == "issues":
@@ -152,6 +156,7 @@ jobs:
             --permission-mode default
             --setting-sources user
             --mcp-config ${{ runner.temp }}/sbx-mcp.json
+            --strict-mcp-config
             --allowedTools "Read,Glob,Grep,Edit(./**),WebSearch,WebFetch,mcp__sbx__run"
           prompt: |
             You are the implementation agent of the repository ${{ github.repository }},
@@ -209,8 +214,13 @@ jobs:
           cp --no-dereference .agent/pr_body.md "$RUNNER_TEMP/pr_body.md"
           git add -A
           if git diff --cached --quiet; then echo "::error::the agent made no changes"; exit 1; fi
-          git diff --cached --name-only --no-renames -z | python3 -I -c 'import re, sys; bad = [p for p in sys.stdin.buffer.read().decode("utf-8", "surrogateescape").split("\0") if re.match(r"\.github/|pyproject\.toml$|uv\.lock$|poetry\.lock$", p)]; print(*bad, sep="\n"); sys.exit(1 if bad else 0)' \
+          git diff --cached --name-only --no-renames -z | python3 -I -c 'import re, sys; bad = [p for p in sys.stdin.buffer.read().decode("utf-8", "surrogateescape").split("\0") if re.match(r"(\.github|\.agent|\.claude)(/|$)|\.mcp\.json$|pyproject\.toml$|uv\.lock$|poetry\.lock$", p)]; print(*bad, sep="\n"); sys.exit(1 if bad else 0)' \
             || { echo "::error::the agent changed files it must not touch (listed above)"; exit 1; }
+          # No symlinks or submodules: a link committed to the branch could make a
+          # later workflow with a token read a host file (#87).
+          if git diff --cached --raw --no-renames | awk -F'\t' '{split($1, m, " ")} m[2] ~ /^(120000|160000)$/ {print $2; bad=1} END {exit !bad}'; then
+            echo "::error::the patch adds symlinks or submodules (listed above)"; exit 1
+          fi
           git diff --cached --stat
           git diff --cached --binary > "$RUNNER_TEMP/agent.patch"
           mkdir -p "$RUNNER_TEMP/out" && cp "$RUNNER_TEMP/agent.patch" "$RUNNER_TEMP/pr_body.md" "$RUNNER_TEMP/out/"
@@ -256,8 +266,13 @@ jobs:
           git switch -c "$branch"
           git apply --index "$RUNNER_TEMP/out/agent.patch"
           # Check again here: the agent's runner could have altered the first check.
-          git diff --cached --name-only --no-renames -z | python3 -I -c 'import re, sys; bad = [p for p in sys.stdin.buffer.read().decode("utf-8", "surrogateescape").split("\0") if re.match(r"\.github/|pyproject\.toml$|uv\.lock$|poetry\.lock$", p)]; print(*bad, sep="\n"); sys.exit(1 if bad else 0)' \
+          git diff --cached --name-only --no-renames -z | python3 -I -c 'import re, sys; bad = [p for p in sys.stdin.buffer.read().decode("utf-8", "surrogateescape").split("\0") if re.match(r"(\.github|\.agent|\.claude)(/|$)|\.mcp\.json$|pyproject\.toml$|uv\.lock$|poetry\.lock$", p)]; print(*bad, sep="\n"); sys.exit(1 if bad else 0)' \
             || { echo "::error::the patch changes files the agent must not touch (listed above)"; exit 1; }
+          # No symlinks or submodules: a link committed to the branch could make a
+          # later workflow with a token read a host file (#87).
+          if git diff --cached --raw --no-renames | awk -F'\t' '{split($1, m, " ")} m[2] ~ /^(120000|160000)$/ {print $2; bad=1} END {exit !bad}'; then
+            echo "::error::the patch adds symlinks or submodules (listed above)"; exit 1
+          fi
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git commit -m "$title (#$ISSUE)" -m "Implemented by the implementation agent (.github/workflows/implement.yml)."
