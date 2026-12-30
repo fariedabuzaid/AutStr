@@ -11,6 +11,12 @@ Re-measure with `pytest -n auto --durations=30` when the suite changes.
 import pytest
 
 SLOW = {
+    "tests/test_cayley_automatic.py::TestHeisenberg::test_axioms",
+    "tests/test_cayley_automatic.py::TestHeisenberg::test_wrong_corner_update_fails_the_axioms",
+    "tests/test_cayley_automatic.py::TestHeisenberg::test_dropping_the_corner_update_for_both_is_not_an_axiom_error",
+    "tests/test_cayley_automatic.py::TestHeisenberg::test_fo_facts",
+    "tests/test_cayley_automatic.py::TestHeisenberg::test_multiply_against_matrices",
+    "tests/test_cayley_automatic.py::TestHeisenberg::test_multipliers_exact_on_small_elements",
     "tests/test_cocycle_groups.py::TestClaimAndVerifyChainRing::test_check_implicit_ring",
     "tests/test_cocycle_groups.py::TestClaimAndVerifyChainRing::test_z9",
     "tests/test_cocycle_groups.py::TestWidthTwo::test_scattered_ring",

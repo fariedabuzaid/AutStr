@@ -30,9 +30,12 @@ supplied:
   here is the one of this module (new, not copied from the paper): see
   `lamplighter_group`.
 
-The Heisenberg group H₃(ℤ) (KKM Example 6.6) and BS(1, n) are *not* included:
-their automata have not been verified against the group law, and an
-unverified presentation is worse than none.
+* `heisenberg_group()` — H₃(ℤ) (KKM Example 6.6), coordinates ``(a, b, c)`` in
+  two's-complement binary, one tape per coordinate; the multipliers are carry
+  automata derived from the matrix law (the paper gives none).
+
+BS(1, n) is *not* included: its automata have not been verified against the
+group law, and an unverified presentation is worse than none.
 
 What `check_group_axioms` decides. The structure is the Cayley graph of a group
 only if (1) ``Eq`` is an equivalence, (2) every ``E_x`` is compatible with it,
@@ -737,3 +740,148 @@ def lamplighter_group() -> CayleyAutomaticGroup:
         inverses={'a': 'a', 't': 'T', 'T': 't'},
         identity=[_lamp(0, 0, 'R')], codec=FunctionCodec(encode, decode),
         name='lamplighter group Z2 wr Z')
+
+
+# ----------------------------------------------------------------------
+# The Heisenberg group
+# ----------------------------------------------------------------------
+
+def _twos_length(v: int) -> int:
+    """Number of bits of the shortest two's-complement form of `v`."""
+    return (v if v >= 0 else -v - 1).bit_length() + 1
+
+
+def heisenberg_group(_spec_override: Optional[dict] = None
+                     ) -> CayleyAutomaticGroup:
+    """The Heisenberg group H₃(ℤ) of upper unitriangular integer matrices
+    ``[[1,a,c],[0,1,b],[0,0,1]]``, written ``(a, b, c)``, with the product
+    ``(a,b,c)(a',b',c') = (a+a', b+b', c+c'+a·b')``. Generators ``x, y, z`` are
+    ``(1,0,0), (0,1,0), (0,0,1)`` and ``X, Y, Z`` their inverses; right
+    multiplication is ``x: a+1``, ``y: b+1, c+a``, ``z: c+1``.
+
+    KKM 2014 (arXiv:1107.3645) Example 6.6 states that H₃(ℤ) is graph automatic
+    (with ``a, b, c`` in binary) but does not give the automata; those here are
+    this module's own, derived from the matrix law and checked against it in
+    the tests (see also Sect. 7 of the paper for "not automatic in Thurston's
+    sense", cited, not proved here). Note that ``y`` also changes the corner
+    entry ``c`` by ``a``.
+
+    Encoding: the word of ``(a, b, c)`` has ``L`` columns, ``L`` the least
+    length such that all three coordinates fit in ``L``-bit two's complement
+    (``-2^{L-1} ≤ v < 2^{L-1}``); column ``i`` is the string of bit ``i``
+    (least significant first) of ``a``, ``b``, ``c``, e.g. ``'101'``. The word
+    is in the language iff it is non-empty and, if ``L > 1``, its last two
+    columns differ (minimality); ``ν`` is injective, zero is ``['000']``. A
+    multiplier is a carry automaton reading ``u`` and ``v`` in parallel, where
+    the padding of the shorter word stands for its sign extension; it also
+    checks one extra sign-extended column so that overflow is not mistaken
+    for a wrap-around. The length changes by at most one.
+
+    Elements for the codec are triples of integers.
+
+    ``_spec_override`` is a test hook: it replaces the update lists of some
+    generators (e.g. to build a deliberately wrong multiplier); leave it unset.
+    """
+    from itertools import product
+    cols = [''.join(c) for c in product('01', repeat=3)]
+    alphabet = set(cols) | {_PAD}
+
+    # language: state (previous column, ok); ok = single column or last two differ
+    table = {'start': {(c,): (c, True) for c in cols}}
+    for c in cols:
+        for ok in (True, False):
+            table[(c, ok)] = {(d,): (d, d != c) for d in cols}
+    language = partial_dfa(alphabet, 1, table, initial='start',
+                           final={(c, True) for c in cols})
+
+    # generator g: list of (target coordinate, source) with source a constant
+    # +1/-1 or a coordinate index (add / subtract that coordinate)
+    spec = {'x': [(0, 1)], 'X': [(0, -1)],
+            'y': [(1, 1), (2, ('a', 1))], 'Y': [(1, -1), (2, ('a', -1))],
+            'z': [(2, 1)], 'Z': [(2, -1)]}
+    spec.update(_spec_override or {})
+
+    def column_step(changes, carries, cu, cv):
+        """One bit position of ``v = u + w``: the new carries, or None."""
+        targets = {t for t, _ in changes}
+        for k in range(3):
+            if k not in targets and cu[k] != cv[k]:
+                return None
+        new = []
+        for (t, src), carry in zip(changes, carries):
+            ub, vb = int(cu[t]), int(cv[t])
+            if src == 1:
+                w = 0                       # +1: carry-in 1, w = 0...0
+            elif src == -1:
+                w = 1                       # -1: w = 1...1, carry-in 0
+            else:
+                w = int(cu[0]) ^ (src[1] == -1)    # ±a: a, or ~a with carry-in 1
+            if (ub ^ w ^ carry) != vb:
+                return None
+            new.append(1 if ub + w + carry >= 2 else 0)
+        return tuple(new)
+
+    def multiplier(g: str) -> SparseDFA:
+        changes = spec[g]
+        cin = tuple(1 if (s == 1 or (s != -1 and s[1] == -1)) else 0
+                    for _, s in changes)
+        # state: (carries, last u column, last v column, which word ended)
+        init = (cin, None, None, 0)
+        rows, seen, queue = {}, {init}, deque([init])
+        accepting = set()
+        while queue:
+            state = queue.popleft()
+            carries, lu, lv, ended = state
+            row = {}
+            if lu is not None:
+                # the extra sign-extended column, then done
+                if column_step(changes, carries, lu, lv) is not None:
+                    accepting.add(state)
+            for cu in cols + [_PAD]:
+                for cv in cols + [_PAD]:
+                    if cu == _PAD and (cv == _PAD or lu is None):
+                        continue
+                    if cv == _PAD and lv is None:
+                        continue
+                    if (ended == 1 and cu != _PAD) or (ended == 2 and cv != _PAD):
+                        continue
+                    eu = lu if cu == _PAD else cu
+                    ev = lv if cv == _PAD else cv
+                    nxt = column_step(changes, carries, eu, ev)
+                    if nxt is None:
+                        continue
+                    t = (nxt, eu, ev, 1 if cu == _PAD else 2 if cv == _PAD
+                         else ended)
+                    row[(cu, cv)] = t
+                    if t not in seen:
+                        seen.add(t)
+                        queue.append(t)
+            rows[state] = row
+        return partial_dfa(alphabet, 2, rows, initial=init, final=accepting)
+
+    multipliers = {g: multiplier(g) for g in spec}
+
+    def encode(element: Sequence[int]) -> list:
+        triple = tuple(element)
+        if len(triple) != 3 or not all(
+                isinstance(v, int) and not isinstance(v, bool) for v in triple):
+            raise ValueError(f"expected a triple of integers, got {element!r}")
+        length = max(_twos_length(v) for v in triple)
+        return [''.join(str(v >> i & 1) for v in triple)
+                for i in range(length)]
+
+    def decode(word) -> Tuple[int, int, int]:
+        word = [c for c in word if c != _PAD]
+        out = []
+        for k in range(3):
+            v = sum(int(c[k]) << i for i, c in enumerate(word))
+            if word and word[-1][k] == '1':
+                v -= 1 << len(word)
+            out.append(v)
+        return tuple(out)
+
+    return cayley_automatic_group(
+        list(spec), language, None, multipliers,
+        inverses={'x': 'X', 'X': 'x', 'y': 'Y', 'Y': 'y', 'z': 'Z', 'Z': 'z'},
+        identity=['000'], codec=FunctionCodec(encode, decode),
+        name='Heisenberg group H3(Z)')

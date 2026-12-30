@@ -12,7 +12,8 @@ import pytest
 
 from autstr.cayley_automatic import (CayleyAutomaticGroup,
                                      cayley_automatic_group, free_abelian_group,
-                                     free_group, lamplighter_group)
+                                     free_group, heisenberg_group,
+                                     lamplighter_group)
 from autstr.utils.automata_tools import partial_dfa
 
 PAD = '*'
@@ -250,6 +251,142 @@ class TestLamplighter:
         # a commutes with its conjugate t a T (lamps commute)
         assert lamp.word_is_identity(list('a' + 'taT' + 'a' + 'taT'))
         assert not lamp.word_is_identity(list('atT'))
+
+
+# ---------------------------------------------------------------------------
+# the Heisenberg group
+# ---------------------------------------------------------------------------
+
+HGEN = {'x': (1, 0, 0), 'X': (-1, 0, 0), 'y': (0, 1, 0), 'Y': (0, -1, 0),
+        'z': (0, 0, 1), 'Z': (0, 0, -1)}
+
+
+def mat(t):
+    a, b, c = t
+    return [[1, a, c], [0, 1, b], [0, 0, 1]]
+
+
+def matmul(m, n):
+    return [[sum(m[i][k] * n[k][j] for k in range(3)) for j in range(3)]
+            for i in range(3)]
+
+
+def mat_mul(t, g):
+    """Right multiplication by a generator through the 3x3 matrices."""
+    m = matmul(mat(t), mat(HGEN[g]))
+    return (m[0][1], m[1][2], m[0][2])
+
+
+@pytest.fixture(scope='module')
+def heis():
+    return heisenberg_group()
+
+
+class TestHeisenberg:
+    def test_codec_roundtrip_and_language(self, heis):
+        for p in itertools.product(range(-9, 10), repeat=3):
+            word = heis.codec.encode(p)
+            assert heis.in_language(word)
+            assert heis.codec.decode(word) == p
+        assert heis.codec.encode((0, 0, 0)) == ['000'] == heis.identity
+        assert heis.codec.encode((-1, 0, 0)) == ['100']
+        assert heis.codec.encode((2, 0, 0)) == ['000', '100', '000']
+
+    def test_language_is_exactly_the_encodings(self, heis):
+        cols = [''.join(c) for c in itertools.product('01', repeat=3)]
+        for k in range(0, 4):
+            for w in itertools.product(cols, repeat=k):
+                ok = heis.in_language(list(w))
+                if k == 0:
+                    assert not ok
+                else:
+                    assert ok == (list(w) == heis.codec.encode(
+                        heis.codec.decode(w)))
+
+    def test_multipliers_exact_on_small_elements(self, heis):
+        pts = list(itertools.product(range(-3, 4), repeat=3))
+        enc = {p: heis.codec.encode(p) for p in pts}
+        for g in HGEN:
+            for p in pts:
+                target = mat_mul(p, g)
+                for q in pts:
+                    assert accepts(heis, f'E_{g}', enc[p], enc[q]) == \
+                        (q == target), (p, g, q)
+
+    def test_multiply_against_matrices(self, heis):
+        for p in itertools.product(range(-4, 5), repeat=3):
+            for g in HGEN:
+                v = heis.multiply(heis.codec.encode(p), g)
+                assert heis.codec.decode(v) == mat_mul(p, g), (p, g)
+                assert v == heis.codec.encode(mat_mul(p, g))
+
+    def test_word_problem_against_matrices(self, heis):
+        rng = random.Random(5)
+        for _ in range(60):
+            w1 = [rng.choice('xXyYzZ') for _ in range(rng.randint(0, 12))]
+            w2 = [rng.choice('xXyYzZ') for _ in range(rng.randint(0, 12))]
+            e1 = e2 = (0, 0, 0)
+            for g in w1:
+                e1 = mat_mul(e1, g)
+            for g in w2:
+                e2 = mat_mul(e2, g)
+            assert heis.codec.decode(heis.evaluate_word(w1)) == e1
+            assert heis.word_problem(heis.evaluate_word(w1),
+                                     heis.evaluate_word(w2)) == (e1 == e2)
+
+    @staticmethod
+    def _pair_report(group, pair):
+        sub = cayley_automatic_group(
+            list(pair), group.raw.relation('U'), None,
+            {g: group.raw.relation(f'E_{g}') for g in pair}, padding=PAD,
+            inverses={pair[0]: pair[1], pair[1]: pair[0]},
+            identity=group.identity)
+        return sub.check_group_axioms()
+
+    @pytest.mark.parametrize('pair', ['xX', 'yY', 'zZ'])
+    def test_axioms(self, heis, pair):
+        """The axioms, decided one generator pair at a time. Measured in the
+        sandbox: about 40 s per pair. The engine keeps about 2.5 GB per pair
+        after the check, so the three pairs in one process take about 120 s
+        and 6 GB at peak, as much as the full `check_group_axioms()` (about
+        110 s, 5.9 GB). Under xdist each pair runs in its own worker and
+        needs about 2.5 GB. Slow tier."""
+        report = self._pair_report(heis, pair)
+        assert all(report.values()), [k for k, v in report.items() if not v]
+
+    def test_fo_facts(self, heis):
+        assert not heis.is_abelian()
+        assert not heis.commute('x', 'y')
+        assert heis.commute('x', 'z') and heis.commute('y', 'z')
+        for g in 'xyz':
+            for n in range(1, 4):
+                assert not heis.order_divides(g, n)
+        assert heis.word_is_identity(list('xX'))
+        # x y X Y = z by the matrix law (computed above in mat_mul)
+        assert mat_mul(mat_mul(mat_mul(mat_mul((0, 0, 0), 'x'), 'y'), 'X'),
+                       'Y') == (0, 0, 1)
+        assert not heis.word_is_identity(list('xyXY'))
+        assert heis.word_is_identity(list('xyXYZ'))
+        assert not heis.word_is_identity(list('xyXYz'))
+
+    def test_wrong_corner_update_fails_the_axioms(self):
+        """``y`` without the corner update ``c += a`` (``Y`` still correct)
+        fails ``check_group_axioms()``, and only the y/Y converse check."""
+        bad = heisenberg_group(_spec_override={'y': [(1, 1)]})
+        report = self._pair_report(bad, 'yY')
+        assert [k for k, v in report.items() if not v] == [
+            'E_y is the converse of E_Y']
+
+    def test_dropping_the_corner_update_for_both_is_not_an_axiom_error(self):
+        """Dropping it for ``y`` and ``Y`` gives the Cayley graph of ℤ³, which
+        satisfies every axiom; only the comparison with the matrix law (and
+        the commutation of ``x`` and ``y``) notices."""
+        z3 = heisenberg_group(_spec_override={'y': [(1, 1)], 'Y': [(1, -1)]})
+        report = self._pair_report(z3, 'yY')
+        assert all(report.values())
+        assert z3.codec.decode(z3.multiply(z3.codec.encode((1, 0, 0)), 'y')) \
+            != mat_mul((1, 0, 0), 'y')
+        assert z3.commute('x', 'y')
 
 
 # ---------------------------------------------------------------------------
