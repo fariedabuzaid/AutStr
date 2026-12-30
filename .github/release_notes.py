@@ -9,8 +9,8 @@ release has its own title).
 
 With --title: the title of the announcement docs/announcements/v4.1.0.md
 (its first line "# <title>" without the "# "), empty if the file is missing
-or has no such line. With --body: the rest of the announcement, empty if the
-file is missing.
+or has no such line. With --body: the rest of the announcement, unchanged
+(indentation and trailing newline kept), empty if the file is missing.
 
 The files come from a commit the release agent prepared, and the release
 workflows (release.yml, announce.yml) run this script with a write token in
@@ -48,10 +48,11 @@ def announcement(version):
     # "no announcement".
     if not os.path.lexists(os.path.join(ROOT, path)):
         return "", ""
-    first, _, rest = safe_read(path).partition("\n")
+    text = safe_read(path)
+    first, _, rest = text.partition("\n")
     if first.startswith("# "):
-        return first[2:].strip(), rest.strip()
-    return "", (first + "\n" + rest).strip()
+        return first[2:].strip(), rest
+    return "", text
 
 
 def changelog_section(version):
@@ -79,7 +80,7 @@ def main(argv):
     if options == ["--title"]:
         print(announcement(version)[0])
     elif options == ["--body"]:
-        print(announcement(version)[1])
+        sys.stdout.write(announcement(version)[1])
     else:
         print(changelog_section(version))
 

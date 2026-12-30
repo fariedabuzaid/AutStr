@@ -273,24 +273,33 @@ jobs:
           fi
           python3 -I - "$RUNNER_TEMP/out/version.txt" <<'EOF'
           import datetime, os, re, sys
+          # Every repository file this step reads or writes goes through
+          # safe_read: the symlink check above covers only the patch, not
+          # links that are already on dev (#88 review).
+          sys.path.insert(0, ".github")
+          from release_notes import announcement, changelog_section, safe_read
           proposed = open(sys.argv[1]).read().strip()
           given = os.environ["VERSION_INPUT"].strip()
           version = proposed if given in ("", "auto") else given.lstrip("v")
           if not re.fullmatch(r"\d+\.\d+\.\d+", version):
               sys.exit(f"::error::not a version: {version!r}")
-          pyproject = open("pyproject.toml").read()
+          pyproject = safe_read("pyproject.toml")
           current = re.search(r'^version = "([^"]+)"', pyproject, re.M).group(1)
           if tuple(map(int, version.split("."))) <= tuple(map(int, current.split("."))):
               sys.exit(f"::error::version {version} is not newer than {current}")
-          changelog = open("CHANGELOG.md").read()
+          changelog = safe_read("CHANGELOG.md")
           if not re.search(rf"^## v{re.escape(version)} — ", changelog, re.M):
               sys.exit(f"::error::CHANGELOG.md has no section '## v{version} — ...'")
           if re.search(r"^## Unreleased", changelog, re.M):
               sys.exit("::error::CHANGELOG.md still has an Unreleased section")
-          if not os.path.isfile(f"docs/announcements/v{version}.md"):
+          if not os.path.lexists(f"docs/announcements/v{version}.md"):
               sys.exit(f"::error::docs/announcements/v{version}.md is missing")
+          # What release.yml and announce.yml will read, checked before any
+          # version file is written.
+          changelog_section(version)
+          announcement(version)
           def sub(path, pattern, repl):
-              text = open(path).read()
+              text = safe_read(path)
               new, n = re.subn(pattern, repl, text, count=1, flags=re.M)
               if n != 1:
                   sys.exit(f"::error::no version field in {path}")
@@ -301,14 +310,9 @@ jobs:
           sub("CITATION.cff", r"^date-released: .*$", f"date-released: {datetime.date.today().isoformat()}")
           with open(os.environ["GITHUB_OUTPUT"], "a") as out:
               out.write(f"version={version}\n")
-          open(os.path.join(os.environ["RUNNER_TEMP"], "version"), "w").write(version)
           EOF
           uv lock
           git add pyproject.toml autstr/_version.py CITATION.cff uv.lock
-          # The release workflows will read these files with release_notes.py;
-          # fail now rather than after the merge.
-          python3 -I .github/release_notes.py "$(cat "$RUNNER_TEMP/version")" > /dev/null
-          python3 -I .github/release_notes.py --title "$(cat "$RUNNER_TEMP/version")" > /dev/null
 
       - name: Commit, push and open the PR
         env:
