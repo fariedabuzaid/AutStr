@@ -372,11 +372,18 @@ jobs:
                If the task states a supported range (sizes, ranks, arities), design
                and test for that range; behaviour outside it must not be silently
                wrong (raise, warn or document), but need not be exact.
-            2. If the proposal cites a paper or book, read the source itself, not only the
-               abstract (arXiv HTML first, then the PDF). Check the statements the
-               implementation relies on (theorems, their assumptions, constructions,
-               encodings). If the proposal and the source disagree, follow the source
-               and say so in the PR description. If you cannot access it, say so.
+            2. Sources. Fetch every paper or book the proposal cites with WebFetch,
+               which has internet access although the sandbox has not: for arXiv
+               https://arxiv.org/html/<id> first, then https://arxiv.org/pdf/<id>;
+               otherwise the publisher's or the authors' page. Read the parts the
+               implementation relies on, not only the abstract or the proposal's
+               summary of them, and check the statements, definitions and
+               conventions it uses (theorems and their assumptions, constructions,
+               encodings, normalisations such as what is counted or measured). If
+               the proposal and the source disagree, follow the source and say so in
+               the PR description. If a fetch fails, try the other URL and WebSearch
+               for another copy; if every attempt fails, list each URL with its error
+               in the Source check.
             3. Implement the change so that it meets every acceptance criterion in
                MISSION.md: tests against an independent reference (brute force on small
                elements or members, defining laws, known values), docstrings with type hints
@@ -387,13 +394,17 @@ jobs:
                numbers; results must stay identical. Tests that take more than about 5 s
                go into the SLOW set in tests/conftest.py. No new dependencies; do not
                touch pyproject.toml, uv.lock, poetry.lock or .github/.
-            4. Run `python -m pytest -q -n auto` with the tool mcp__sbx__run until it
-               passes. Keep new tests deterministic and fast.
+            4. Run `pytest -q -n auto` with the tool mcp__sbx__run until it
+               passes. Keep new tests deterministic and fast. Run `pytest` as CI
+               does, not `python -m pytest`: the latter puts the repository root on
+               sys.path and hides import errors that fail in CI (#94).
             5. Do not commit, push or open anything; a later step does that. Write the pull
                request description to .agent/pr_body.md with these sections:
                Summary (start with "Closes #${{ env.ISSUE }}."), What was implemented,
                Design choice (which approach and why, if there were several), Source check
-               (which statements you verified and where they are stated), Correctness
+               (for each source the URL you fetched and the statements you verified,
+               with where they are stated, e.g. Def. 3.1, Thm 5; or the URLs that
+               failed, with their errors), Correctness
                (the reference the tests check against), Benchmarks (numbers, or why none
                apply), Word/tree parity (ported to the other engine, or why not),
                Deviations from the proposal, Open questions for the maintainer. An
@@ -403,11 +414,13 @@ jobs:
             Tools: read and search files with Read, Glob and Grep; edit with Edit and Write
             (inside the repository only). There is no Bash tool. To run anything, use the
             tool mcp__sbx__run with one shell command, e.g.
-            `python -m pytest -q tests/test_x.py`, `python benchmarks/foo.py` or
+            `pytest -q tests/test_x.py`, `python benchmarks/foo.py` or
             `git diff --stat`; pipes and `&&` work inside the command. It runs in a sandbox
-            with the project's venv, the repository as working directory and no internet;
-            use WebFetch/WebSearch for sources. If a call is denied, use another way
-            instead of giving up.
+            with the project's venv, the repository as working directory and no internet.
+            WebFetch and WebSearch are separate tools that run outside the sandbox
+            and do have internet access; only mcp__sbx__run is offline. "The sandbox has
+            no internet" is never a reason not to read a source (#94).
+            If a call is denied, use another way instead of giving up.
 
             Finish with a short summary of what you did.
 
@@ -439,15 +452,16 @@ jobs:
 
             1. Read .agent/task.md, .agent/review_findings.md, .agent/checklist.md
                (mistakes found on earlier agent PRs), MISSION.md and the code the
-               findings refer to. Reread the relevant parts of the cited source where a
-               finding concerns the mathematics.
+               findings refer to. Where a finding concerns the mathematics or a
+               source, fetch the cited source with WebFetch and reread the relevant
+               parts.
             2. Work through the findings one by one. For each, decide whether it is
                correct. If it is, fix the cause (not only the symptom) and add a
                regression test that fails without the fix. If it is not, do not
                change the code; explain why. Then check whether the same mistake
                occurs elsewhere in the change and fix it there too. Do not rewrite
                parts no finding concerns.
-            3. Run `python -m pytest -q -n auto` with mcp__sbx__run until it
+            3. Run `pytest -q -n auto` with mcp__sbx__run until it
                passes. Update CHANGELOG.md and docs only where behaviour changed.
             4. Do not commit or push; a later step does that. .agent/pr_body.md holds
                the current PR description: keep it accurate for the code as it is now,
@@ -460,11 +474,13 @@ jobs:
             Tools: read and search files with Read, Glob and Grep; edit with Edit and Write
             (inside the repository only). There is no Bash tool. To run anything, use the
             tool mcp__sbx__run with one shell command, e.g.
-            `python -m pytest -q tests/test_x.py`, `python benchmarks/foo.py` or
+            `pytest -q tests/test_x.py`, `python benchmarks/foo.py` or
             `git diff --stat`; pipes and `&&` work inside the command. It runs in a sandbox
-            with the project's venv, the repository as working directory and no internet;
-            use WebFetch/WebSearch for sources. If a call is denied, use another way
-            instead of giving up.
+            with the project's venv, the repository as working directory and no internet.
+            WebFetch and WebSearch are separate tools that run outside the sandbox
+            and do have internet access; only mcp__sbx__run is offline. "The sandbox has
+            no internet" is never a reason not to read a source (#94).
+            If a call is denied, use another way instead of giving up.
 
             Finish with a short summary of what you did.
 
@@ -506,6 +522,13 @@ jobs:
                claims in docstrings that do not hold, unhandled empty or trivial cases,
                inputs outside the language that are accepted, and broken
                serialization.
+               Check the section "Source check" of .agent/pr_body.md: every source
+               the code relies on must have been fetched (a URL and the places
+               checked). A source check that only repeats the proposal, or says that
+               the sources could not be read because the sandbox is offline, is a
+               medium finding. Fetch the sources yourself with WebFetch for the
+               statements the code relies on, and compare definitions and
+               conventions with the code and its docstrings.
                Also report security problems and gaps in the tests (a claimed
                property that no test checks), and an approach that is much more
                complex or fragile than one the task allows (process-wide side
@@ -526,7 +549,10 @@ jobs:
 
             The tool mcp__sbx__run runs one shell command in a sandbox with the
             project's venv, the repository as working directory and no internet;
-            there is no Bash tool. Use WebFetch/WebSearch for sources.
+            there is no Bash tool. WebFetch and WebSearch are separate tools that run outside the sandbox
+            and do have internet access; only mcp__sbx__run is offline. "The sandbox has
+            no internet" is never a reason not to read a source (#94).
+            Use them to read the sources.
 
             Finish with the number of findings by severity.
 
@@ -567,7 +593,7 @@ jobs:
                code: apply every item of .agent/checklist.md to it, in particular
                empty and trivial cases, words outside the language and fresh
                binders, and test it as thoroughly as the original change. The reviewer will check your fixes again.
-            3. Run `python -m pytest -q -n auto` with mcp__sbx__run until it
+            3. Run `pytest -q -n auto` with mcp__sbx__run until it
                passes.
             4. Do not commit or push. Update .agent/pr_body.md so that it describes the
                code as it is now, and add or replace a section "Internal review" with
@@ -576,7 +602,10 @@ jobs:
 
             Tools: Read, Glob, Grep, Edit and Write (inside the repository only), and
             mcp__sbx__run for one shell command in the sandbox (no internet, no Bash
-            tool); WebFetch/WebSearch for sources.
+            tool). WebFetch and WebSearch are separate tools that run outside the sandbox
+            and do have internet access; only mcp__sbx__run is offline. "The sandbox has
+            no internet" is never a reason not to read a source (#94).
+            Where a finding concerns a source, fetch it.
 
             Finish with a short summary of what you did.
 
@@ -638,7 +667,10 @@ jobs:
 
             The tool mcp__sbx__run runs one shell command in a sandbox with the
             project's venv, the repository as working directory and no internet;
-            there is no Bash tool. Use WebFetch/WebSearch for sources.
+            there is no Bash tool. WebFetch and WebSearch are separate tools that run outside the sandbox
+            and do have internet access; only mcp__sbx__run is offline. "The sandbox has
+            no internet" is never a reason not to read a source (#94).
+            Use them to read the sources.
 
             Finish with the number of findings by severity.
 
@@ -679,7 +711,7 @@ jobs:
                cause and add a regression test that fails without the fix; apply the
                checklist to any code you add. If it is not correct, leave the code
                and say why. Do not rewrite unrelated parts.
-            3. Run `python -m pytest -q -n auto` with mcp__sbx__run until it
+            3. Run `pytest -q -n auto` with mcp__sbx__run until it
                passes.
             4. Do not commit or push. Update .agent/pr_body.md so that it describes the
                code as it is now, and add to its section "Internal review" one line
@@ -688,7 +720,10 @@ jobs:
 
             Tools: Read, Glob, Grep, Edit and Write (inside the repository only), and
             mcp__sbx__run for one shell command in the sandbox (no internet, no Bash
-            tool); WebFetch/WebSearch for sources.
+            tool). WebFetch and WebSearch are separate tools that run outside the sandbox
+            and do have internet access; only mcp__sbx__run is offline. "The sandbox has
+            no internet" is never a reason not to read a source (#94).
+            Where a finding concerns a source, fetch it.
 
             Finish with a short summary of what you did.
 

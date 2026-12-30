@@ -69,6 +69,10 @@ mistake, with the PR number, and keep each item short and checkable.
   catches it. (#85)
 - **Independent reference.** Compare against brute force on small elements,
   the defining law, or known values, not against the code under test.
+- **Imports in tests.** Test modules import shared helpers as
+  `from test_automata_tools import ...`, like the existing modules, never
+  `from tests.... import`: that only resolves under `python -m pytest`, not
+  under the `pytest` that CI runs. Run the tests with `pytest`. (#94)
 - **Fast tier.** A test that takes more than about 5 s goes into the `SLOW`
   set in `tests/conftest.py`; pull requests run only the fast tier. (#86)
 - **Parameters of benchmarks.** Benchmark scripts honour the options they
@@ -80,6 +84,11 @@ mistake, with the PR number, and keep each item short and checkable.
   (check the whole file after large edits). Reuse the engines, the symbolic
   layer, composition and interpretations instead of re-implementing them.
   (#81)
+- **Sources read, not summarized.** Every cited source the code relies on is
+  fetched with WebFetch (it has internet access; only the sandbox is offline)
+  and checked at the places the code uses: definitions, conventions (what is
+  counted, which norm, Θ or O), assumptions. The PR's Source check names the
+  URLs and places. Repeating the proposal's summary is not a check. (#94)
 - **Simplest approach.** If the task allows several approaches, take the
   simplest one that meets it. No process-wide side effects (patched globals,
   environment changes) unless the task asks for them.
