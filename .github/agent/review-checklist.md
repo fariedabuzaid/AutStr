@@ -69,6 +69,10 @@ mistake, with the PR number, and keep each item short and checkable.
   catches it. (#85)
 - **Independent reference.** Compare against brute force on small elements,
   the defining law, or known values, not against the code under test.
+- **Imports in tests.** Test modules import shared helpers as
+  `from test_automata_tools import ...`, like the existing modules, never
+  `from tests.... import`: that only resolves under `python -m pytest`, not
+  under the `pytest` that CI runs. Run the tests with `pytest`. (#94)
 - **Fast tier.** A test that takes more than about 5 s goes into the `SLOW`
   set in `tests/conftest.py`; pull requests run only the fast tier. (#86)
 - **Parameters of benchmarks.** Benchmark scripts honour the options they

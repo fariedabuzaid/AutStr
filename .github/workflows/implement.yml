@@ -394,8 +394,10 @@ jobs:
                numbers; results must stay identical. Tests that take more than about 5 s
                go into the SLOW set in tests/conftest.py. No new dependencies; do not
                touch pyproject.toml, uv.lock, poetry.lock or .github/.
-            4. Run `python -m pytest -q -n auto` with the tool mcp__sbx__run until it
-               passes. Keep new tests deterministic and fast.
+            4. Run `pytest -q -n auto` with the tool mcp__sbx__run until it
+               passes. Keep new tests deterministic and fast. Run `pytest` as CI
+               does, not `python -m pytest`: the latter puts the repository root on
+               sys.path and hides import errors that fail in CI (#94).
             5. Do not commit, push or open anything; a later step does that. Write the pull
                request description to .agent/pr_body.md with these sections:
                Summary (start with "Closes #${{ env.ISSUE }}."), What was implemented,
@@ -412,7 +414,7 @@ jobs:
             Tools: read and search files with Read, Glob and Grep; edit with Edit and Write
             (inside the repository only). There is no Bash tool. To run anything, use the
             tool mcp__sbx__run with one shell command, e.g.
-            `python -m pytest -q tests/test_x.py`, `python benchmarks/foo.py` or
+            `pytest -q tests/test_x.py`, `python benchmarks/foo.py` or
             `git diff --stat`; pipes and `&&` work inside the command. It runs in a sandbox
             with the project's venv, the repository as working directory and no internet.
             WebFetch and WebSearch are separate tools that run outside the sandbox
@@ -459,7 +461,7 @@ jobs:
                change the code; explain why. Then check whether the same mistake
                occurs elsewhere in the change and fix it there too. Do not rewrite
                parts no finding concerns.
-            3. Run `python -m pytest -q -n auto` with mcp__sbx__run until it
+            3. Run `pytest -q -n auto` with mcp__sbx__run until it
                passes. Update CHANGELOG.md and docs only where behaviour changed.
             4. Do not commit or push; a later step does that. .agent/pr_body.md holds
                the current PR description: keep it accurate for the code as it is now,
@@ -472,7 +474,7 @@ jobs:
             Tools: read and search files with Read, Glob and Grep; edit with Edit and Write
             (inside the repository only). There is no Bash tool. To run anything, use the
             tool mcp__sbx__run with one shell command, e.g.
-            `python -m pytest -q tests/test_x.py`, `python benchmarks/foo.py` or
+            `pytest -q tests/test_x.py`, `python benchmarks/foo.py` or
             `git diff --stat`; pipes and `&&` work inside the command. It runs in a sandbox
             with the project's venv, the repository as working directory and no internet.
             WebFetch and WebSearch are separate tools that run outside the sandbox
@@ -591,7 +593,7 @@ jobs:
                code: apply every item of .agent/checklist.md to it, in particular
                empty and trivial cases, words outside the language and fresh
                binders, and test it as thoroughly as the original change. The reviewer will check your fixes again.
-            3. Run `python -m pytest -q -n auto` with mcp__sbx__run until it
+            3. Run `pytest -q -n auto` with mcp__sbx__run until it
                passes.
             4. Do not commit or push. Update .agent/pr_body.md so that it describes the
                code as it is now, and add or replace a section "Internal review" with
@@ -709,7 +711,7 @@ jobs:
                cause and add a regression test that fails without the fix; apply the
                checklist to any code you add. If it is not correct, leave the code
                and say why. Do not rewrite unrelated parts.
-            3. Run `python -m pytest -q -n auto` with mcp__sbx__run until it
+            3. Run `pytest -q -n auto` with mcp__sbx__run until it
                passes.
             4. Do not commit or push. Update .agent/pr_body.md so that it describes the
                code as it is now, and add to its section "Internal review" one line
