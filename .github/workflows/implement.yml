@@ -133,8 +133,12 @@ jobs:
             mode=fresh
           fi
           labels=$(gh issue view "$ISSUE" --json labels -q '[.labels[].name] | join(",")')
+          # complexity:high wins if an issue carries several ratings (labels
+          # are not exclusive, e.g. a maintainer added high next to the scout's).
           if [ -n "$MODEL_INPUT" ]; then
             model="$MODEL_INPUT"
+          elif [[ ",$labels," == *",complexity:high,"* ]]; then
+            model=claude-opus-5-5
           elif [[ ",$labels," == *",complexity:low,"* || ",$labels," == *",complexity:medium,"* ]]; then
             model=claude-sonnet-5-5
           else
@@ -836,8 +840,12 @@ jobs:
               gh pr comment "$branch" --body-file "$RUNNER_TEMP/response.md"
             fi
             if [ "$pushed" = true ]; then
-              gh workflow run run_tests.yaml --ref "$branch"
-              gh workflow run run_docs.yaml --ref "$branch"
+              # A branch that predates a workflow's workflow_dispatch trigger
+              # cannot be dispatched; the hand-over goes on with a note.
+              for wf in run_tests.yaml run_docs.yaml; do
+                gh workflow run "$wf" --ref "$branch" \
+                  || echo "::warning::could not dispatch $wf on $branch (the branch may predate its workflow_dispatch trigger); merge dev into the branch or close and reopen the PR to run CI"
+              done
             fi
             gh issue comment "$ISSUE" --body "The implementation agent ($MODEL, $MODE mode) updated \`$branch\` and the description of $pr. Run: $RUN_URL"
             exit 0

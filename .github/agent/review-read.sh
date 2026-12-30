@@ -6,7 +6,10 @@
 #   review-read.sh 1|2
 #
 # Undoes any change the reviewer made: keeps only its report, restores .agent/
-# from the snapshot and the tree from the pre-review state. Copies the report
+# from the snapshot and the tree from the pre-review state, and removes files
+# the tree does not contain, ignored ones included (a reviewer could hide a
+# new file behind a .gitignore rule that the restore then drops, and the file
+# would end up in the patch). Only .venv and .agent survive. Copies the report
 # to $RUNNER_TEMP/internal_review.md (round 1) or internal_review_2.md
 # (round 2) and back to .agent/review.md for the fix session, and prints
 # findings=<n|unknown> to GITHUB_OUTPUT.
@@ -31,6 +34,9 @@ if [ "$(git write-tree)" != "$tree" ]; then
   git diff --cached --stat "$tree"
   git read-tree --reset -u "$tree"
 fi
+# The index is the implementer's tree now: whatever git clean finds is not
+# part of the change (caches, or files the reviewer created).
+git clean -fdxq -e .venv -e .agent
 git reset -q
 
 python3 -I - "$raw" "$RUNNER_TEMP/$out" <<'EOF' >> "$GITHUB_OUTPUT"
