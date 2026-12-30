@@ -62,3 +62,12 @@ body:
     attributes:
       label: Test and benchmark plan
       description: The independent reference to test against (brute force, defining law, known values), and for efficiency changes the benchmark and the expected numbers.
+  - type: textarea
+    id: complexity
+    attributes:
+      label: Complexity
+      description: >-
+        First line "Rating: low", "Rating: medium" or "Rating: high", then why
+        and the risks an implementer must watch for. A maintainer sets the
+        matching label complexity:* (high is implemented by Opus, low and
+        medium by Sonnet; every change goes through the internal review).

@@ -100,13 +100,25 @@ propose them yet.
 
 1. **Proposal:** an issue labelled `proposal` (template "Proposal"), filed by
    a person or by the scout. Its `kind:*` label says what it is: coverage,
-   literature, efficiency, transfer or landscape.
+   literature, efficiency, transfer or landscape. Its `complexity:*` label
+   (low, medium, high; set by the scout, changeable by a maintainer) chooses
+   the model of the implementation agent: Opus for high or unrated issues,
+   Sonnet otherwise.
 2. **Approval:** a maintainer adds the label `agent-ready`. Nothing is
    implemented without it. Maintainer comments on the issue refine the
    proposal and are passed to the implementation agent.
 3. **Implementation:** adding `agent-ready` starts the implementation agent.
-   It builds on `dev`, pushes the branch `agent/issue-<n>` and comments on the
-   issue with a link that opens the pull request against `dev`.
+   It builds on `dev`. Before anything is pushed, an independent reviewer
+   (a separate agent session) checks the change against
+   `.github/agent/review-checklist.md`, the mistakes found on earlier agent
+   PRs; the implementer fixes the findings, and the fixes are reviewed once
+   more. Then the branch `agent/issue-<n>` is pushed and the issue gets a
+   comment with a link that opens the pull request against `dev`.
+   **Revision:** with the PR open, removing and re-adding `agent-ready` makes
+   the agent work through the unresolved review threads (maintainers and
+   Copilot) and push a fix commit on top, again through the internal review.
+   Resolve a thread to keep it from the agent. When a review finds a new kind
+   of mistake, add it to the checklist.
 4. **Merge:** always by a maintainer, into `dev`. Releases go from `dev` to
    `main`.
 5. **Release:** a maintainer starts "Prepare release" (optionally with a version
