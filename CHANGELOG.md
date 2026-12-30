@@ -11,6 +11,21 @@ algorithm engineering — see the [README](https://github.com/fariedabuzaid/AutS
 
 ## Unreleased
 
+**Counting toolkit for finite class-2 groups.** New module `autstr.group_counting` with
+`GroupCounter(klass[, sites])` for `CutRankGroups`, `CutRankTreeGroups` and `CocycleRankWidthGroups`
+members, all on top of `evaluate_implicit` (nothing is compiled, so ring members with unbuildable
+automata work): `count_satisfying`, `group_order`, `conjugacy_class_count` (Burnside, number of commuting
+pairs / |G|), `commuting_probability`, `centralizer_size`, `conjugacy_class_size`, `center_size`,
+`order_statistics`, `exponent` and `count_equation_solutions` for systems of word equations
+(`*`, `^k` with integer literals, `1`, commutator `[a,b] = a^-1 b^-1 a b`; auxiliaries are uniquely
+determined products, so counts are exact; symbolic exponents and division raise `ValueError`). Quantifier-free
+counts are the run-counting DP of Abu Zaid et al., *Taming the Wild Stratum*, Prop. "counting solutions"
+and Cor. "conjugacy classes" (O(|advice|) for fixed p, d, r, but exponential in the number of
+variables; systems with q^(open variables) > 3^6 (q = p^d, a heuristic limit) raise `ValueError`, e.g. `order_statistics` for p = 7);
+`center_size` uses a quantified formula and has no linear bound. Chained exponents `x^2^3` are rejected. Tests against brute force, the extraspecial
+closed formulas (k = p^(2m)+p-1) and the ring members Z/8 and width-2 Z/4;
+`benchmarks/group_counting_benchmark.py` compares the DP with the class-2 Smith-normal-form algorithm and brute force.
+
 **Counting and growth of definable relations.** `AutomaticPresentation.count(phi, n_max)`
 (and `Formula.count`, `Relation.count`) returns the exact number of satisfying tuples whose longest
 component has length exactly n, for n = 0..n_max (the tuple norm is this library's convention, extending

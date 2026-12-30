@@ -62,6 +62,7 @@ implemented from it.
 | Finite abelian groups (class) | done | | `groups` | |
 | Index-2 cyclic extensions, extraspecial p-groups, infinite extraspecial group | done | | `groups` | |
 | Class-2 groups of bounded rank-width (cut-rank), chain-ring centers, distributed centers | done | | `groups`, `cocycle_groups`, `chain_ring` | Abu Zaid et al. |
+| Counting toolkit for finite class-2 members: k(G), centralizers, centre, order statistics, word-equation counts (#98) | done | | `group_counting` (word and tree classes, via `implicit`); k(G) and equations quantifier-free, `center_size` uses a quantified formula (no linear bound) | Abu Zaid et al., prop. "counting solutions", cor. "conjugacy classes" |
 | Tree-indexed extraspecial and cut-rank tree groups | done | | `tree_groups` | |
 | Cayley graphs of ℤⁿ and free monoids/groups | done | | `infinite_graphs` | |
 | Automatic groups in the sense of Epstein et al.: normal forms + multiplier automata as presentations of their Cayley graphs (free groups, surface groups, braid groups, hyperbolic groups) | partial | P1 | `cayley_automatic`: `cayley_automatic_group(generators, language, equality, multipliers)` builds the Cayley graph from user-supplied automata (word problem, FO axiom checks); built-in `free_group(n)`, `free_abelian_group(n)`. Missing: surface/braid/hyperbolic groups, fellow-traveller check, tree counterpart | Epstein et al. 1992 |
