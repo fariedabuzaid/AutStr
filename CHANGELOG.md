@@ -24,6 +24,11 @@ cumulative count Θ(n^(d+1)); the count itself may vanish for periodic languages
 presentations count representatives (domain words), not classes. Word engine, single structures only.
 Tests compare with direct enumeration of tuples, brute-force word counts of random DFAs and the
 Perron–Frobenius criterion.
+Conventions checked against the sources (#99): Blumensath (LMCS 22(1), 2026) defines only the length of
+single elements and counts cumulatively (Def. 3.1); he uses ‖ā‖ for tuples (Lemma 5.2) without defining
+it, and our max-length norm is the consistent reading; Krieger–Rampersad–Shallit's arXiv:0711.4990 counts words of exactly length m,
+order Θ(m^(k-1)) for k cycles on a path, which is our degree d = k − 1 (the later DLT 2008 / IJFCS
+version with Gawrychowski was not read). No behaviour changed.
 
 **Batched acceptance for tree automata.** `SparseTreeAutomaton.accepts_batch`
 decides many trees (`Tree`, pre-encoded arrays, or one `Tree` per tape) in

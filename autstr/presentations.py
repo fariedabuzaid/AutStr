@@ -408,9 +408,12 @@ class AutomaticPresentation(DeferredRelations):
         ``n``, for ``n = 0..n_max``. Exact integers. The norm of a tuple (the
         maximum of its component lengths, i.e. the length of its canonical
         convolution) is this library's convention: it extends the element
-        length ``‖a‖`` of Blumensath (arXiv:2505.22821, Section 2), whose
-        Def. 3.1 counts elements with ``‖a‖ <= n``, the cumulative sum of
-        this count (for a unary relation). A sentence has no free variable: its single (empty) tuple has
+        length ``‖a‖`` of Blumensath (arXiv:2505.22821, LMCS 22(1), 2026,
+        Section 2), whose Def. 3.1 counts elements with ``‖a‖ <= n``, the
+        cumulative sum of this count (for a unary relation). He writes ``‖ā‖``
+        for tuples (Lemma 5.2) without defining it; ours, the maximum, is the
+        length of the convolution (Def. 2.1(a)) and consistent with the paper.
+        A sentence has no free variable: its single (empty) tuple has
         norm 0, so the result is ``[1, 0, ...]`` if it holds and all zeros
         otherwise.
 
@@ -429,9 +432,14 @@ class AutomaticPresentation(DeferredRelations):
         as in `count`: ``'finite'``, ``('polynomial', d)`` (the count by norm
         is O(n^d) and the cumulative count Theta(n^(d+1)); the count itself
         can be 0 for infinitely many n when cycles have period > 1) or
-        ``'exponential'``. Krieger, Rampersad, Shallit, arXiv:0711.4990, Thm. 5 (degree)
-        and Section 3.2 after Lemma 8 (the classes r = 0 / 1 / > 1 of the
-        spectral radius; Lemma 8 itself is the Θ(r^m m^(d-1)) bound). A sentence is ``'finite'``. Growth only *refutes*
+        ``'exponential'``. Krieger, Rampersad, Shallit, arXiv:0711.4990
+        (an earlier three-author version of the DLT 2008 / IJFCS paper, which
+        was not read), Thm. 5 and Section 3.1 (order
+        Θ(m^(k-1)), k = most cycles on a start-to-accept path, so our
+        ``d = k - 1``; the paper counts words of exactly length m) and
+        Section 3.2 after Lemma 8 (the classes r = 0 / 1 / > 1 of the
+        spectral radius; Lemma 8 itself is the Θ(r^m m^(d-1)) bound). See
+        `growth_class` for the conventions. A sentence is ``'finite'``. Growth only *refutes*
         presentability claims; this method does not decide any.
         """
         if isinstance(phi, str):
