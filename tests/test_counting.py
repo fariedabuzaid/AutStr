@@ -17,7 +17,7 @@ from autstr.sparse_automata import SparseDFA
 from autstr.utils.automata_tools import (
     count_by_length, count_tuples_by_norm, create_sparse_dfa, growth_class,
 )
-from tests.test_automata_tools import random_dfa, run, words
+from test_automata_tools import random_dfa, run, words
 
 
 def regex_dfa(states, transitions, start, final, alphabet):
