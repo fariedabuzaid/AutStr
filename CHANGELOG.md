@@ -35,7 +35,8 @@ tape per coordinate, generators `x,y,z` and inverses `X,Y,Z`, codec
 `(a,b,c) ↔ word`. The multipliers are carry automata (31 states for `x,z`,
 53 for `y`) derived from the matrix law `(a,b,c)(a',b',c') = (a+a', b+b',
 c+c'+ab')` — right multiplication by `y` also adds `a` to `c`, which the
-paper's example does not spell out — and tested exhaustively against 3×3
+relation printed for C (this code's `y`) in Ex. 6.6 (`(a,b,c) → (a,b,1+c)` in the
+paper's coordinates, whose corner is `b`) omits — and tested exhaustively against 3×3
 matrix multiplication. Word engine only.
 
 **Worklist minimization.** `SparseDFA.minimize` now refines the partition

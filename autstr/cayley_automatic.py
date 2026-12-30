@@ -760,11 +760,15 @@ def heisenberg_group(_spec_override: Optional[dict] = None
     multiplication is ``x: a+1``, ``y: b+1, c+a``, ``z: c+1``.
 
     KKM 2014 (arXiv:1107.3645) Example 6.6 states that H₃(ℤ) is graph automatic
-    (with ``a, b, c`` in binary) but does not give the automata; those here are
-    this module's own, derived from the matrix law and checked against it in
-    the tests (see also Sect. 7 of the paper for "not automatic in Thurston's
-    sense", cited, not proved here). Note that ``y`` also changes the corner
-    entry ``c`` by ``a``.
+    (words ``⊗(a,b,c)`` in binary, matrices ``[[1,a,b],[0,1,c],[0,0,1]]``, so
+    the paper's ``(a,b,c)`` is this code's ``(a,c,b)``; its generators A, B, C
+    are this code's ``x, z, y``). The paper's multiplier language for C is
+    ``(a,b,c) → (a,b,1+c)``; this omits the corner update (``X·C`` has corner
+    ``b+a``), so it is not the right multiplication and is not used here. The
+    automata here are this module's own, derived from the matrix law and
+    checked against it in the tests. Sect. 7 of the paper says H₃(ℤ) is not
+    automatic (cited, not proved here). Note that ``y`` also changes the
+    corner entry ``c`` by ``a``.
 
     Encoding: the word of ``(a, b, c)`` has ``L`` columns, ``L`` the least
     length such that all three coordinates fit in ``L``-bit two's complement
