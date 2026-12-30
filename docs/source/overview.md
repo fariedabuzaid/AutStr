@@ -449,19 +449,30 @@ Words use `*`, `^k` (an integer literal, `x^-1` is the inverse), `1` and the
 commutator `[a,b] = a⁻¹b⁻¹ab`; each product, inverse or identity becomes an `M`
 atom with an auxiliary variable that is uniquely determined, so the count over
 the original variables is exact. Cost: for quantifier-free formulas the count is
-the run-counting DP of Abu Zaid et al., Proposition "counting solutions" — O(|advice|)
+the run-counting DP of F. Abu Zaid, *Taming the Wild Stratum* (preprint,
+<https://fariedabuzaid.github.io/uploads/taming-wild-stratum-rank-width.pdf>),
+Proposition "counting solutions" — O(`|advice|`)
 arithmetic operations for fixed p, d, r and a given advice (finding a layout is a
 separate problem) — and Corollary "conjugacy classes" gives
-k(G) = #{commuting pairs}/|G|. The constant is exponential in the number of
+k(G) = #{commuting pairs}/`|G|`; the remark after it extends the count to every
+quantifier-free system with uniquely determined auxiliaries (these counts are
+numbers, not first-order properties). The constant is exponential in the number of
 variables, since the DP guesses all digit tuples per position: a power x^m adds
 about log₂ m auxiliaries, so keep systems small: a system whose alphabet
-q^(open variables) exceeds 3⁶ raises a `ValueError` (q = p^d, the size of the
-digit ring Z/q; a heuristic limit, the DP ran out of memory beyond it in the
-cases measured), which includes `order_statistics` and `exponent` for p = 7. Chained
+q^(element variables) exceeds 3⁶ raises a `ValueError` before the DP (q = p^d,
+the size of the digit ring Z/q; for width r ≥ 2 the estimate is multiplied by q^r,
+since the width enlarges the automaton state, not the alphabet; a heuristic limit,
+the DP ran out of memory beyond it in the cases measured). The same guard covers `conjugacy_class_count`,
+`commuting_probability`, `centralizer_size` and `center_size`, and it includes
+`order_statistics` and `exponent` for p = 7. Chained
 exponents `x^2^3` are rejected (write `(x^2)^3`). `center_size` uses a quantified
 formula and is counted through the on-the-fly subset construction, without the
 linear bound; quantifier-free alternatives (commutator map, power sums
-Σ_g|C(g)|^j) are not implemented. `benchmarks/group_counting_benchmark.py` compares the
+Σ_g `|C(g)|`^j) are not implemented. On the cocycle class the constant is large:
+k(G) of the paper's running example takes 1.7 s for p = 2 and about 150 s for
+p = 3 (an extraspecial word member: 0.1 s), more than brute force over the
+`|G|`² pairs on groups of that size; the DP pays off only where that
+enumeration is out of reach. `benchmarks/group_counting_benchmark.py` compares the
 DP with the standard class-2 algorithm and brute force.
 
 ## How it works

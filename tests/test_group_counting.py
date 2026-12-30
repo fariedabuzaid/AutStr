@@ -203,6 +203,82 @@ class TestCocycleMember(_Checks):
     DP takes seconds: the full battery is in the SLOW set (conftest.py)."""
 
 
+class TestRunningExample:
+    """The running example of the paper (d = 1): x-sites 1, 3, 4, z-sites 2,
+    5, [x3,x1] = z2 z5, [x4,x1] = z2, [x4,x3] = z2, |G| = p^5 and
+    k(G) = 2p^3 - p. Only p = 2 is tested: for p = 3 (243 elements, brute
+    force under a second) the DP takes about 150 s, far beyond the test tier
+    (see the benchmark)."""
+
+    @staticmethod
+    def member(p=2):
+        shape = Tree('z', Tree('x', Tree('z', Tree('x'), None), Tree('x')),
+                     None)
+        T = {(3, 1, 2): 1, (3, 1, 5): 1, (4, 1, 2): 1, (4, 3, 2): 1}
+        sites = CocycleSites(p, shape)
+        assert (sites.X, sites.Z) == ([1, 3, 4], [2, 5])
+        crw = CocycleRankWidthGroups(p)
+        elems = [(b, a) for b in it.product(range(p), repeat=2)
+                 for a in it.product(range(p), repeat=3)]
+        return (GroupCounter(crw, sites), crw.advice(sites, T),
+                Brute(elems, lambda g, h: sites.multiply(T, g, h)))
+
+    def test_classes_centre_centralizers(self):
+        G, advice, B = self.member()
+        assert G.group_order(advice) == len(B.elems) == 2 ** 5
+        k = len(B.classes())
+        assert k == 14 == 2 * 2 ** 3 - 2
+        assert G.conjugacy_class_count(advice) == k
+        assert G.center_size(advice) == B.center() == 2 ** 2
+        for g in B.elems[::5]:
+            assert G.centralizer_size(g, advice) == B.centralizer(g)
+
+    def test_dead_states_are_merged(self):
+        """Counting states that can no longer accept one by one made the
+        per-node state sets (and the time) 20 times larger at p = 2."""
+        G, advice, B = self.member()
+        sols = G.klass.evaluate_implicit('M(x,y,z) and M(y,x,z)', G.sites,
+                                         advice)
+        sizes = [len(t) for t in sols._base._tables.values()]
+        assert sols.count() == 14 * 32
+        assert max(sizes) < 1000                  # 6043 without the merge
+
+
+class TestProductDeadStates:
+    """`ta_product` collapses states with an absorbing rejecting component;
+    the counts must equal those of the same automata without the hint."""
+
+    @staticmethod
+    def count_on_shape(accept, hint):
+        from autstr.implicit import TreeSolutionSet, ta_product
+        shape = Tree('r', Tree('r', Tree('r'), None), Tree('r'))
+        a = TestProductDeadStates.atom_for('u', 'b', hint)
+        b = TestProductDeadStates.atom_for('v', 'a', hint)
+        prod = ta_product(a, b, accept)
+        sols = TreeSolutionSet(prod, {'w': shape}, ['u', 'v'],
+                               lambda v: 'ab')
+        return sols.count()
+
+    @staticmethod
+    def atom_for(tape, bad, hint):
+        from autstr.implicit import ImplicitTA
+
+        def step(sym, l, r):
+            if 'x' in (l, r) or sym[tape] == bad:
+                return 'x'
+            return 'o'
+        return ImplicitTA([tape, 'w'], step, lambda s: s == 'o', memo_size=0,
+                          dead=(lambda s: s == 'x') if hint else None)
+
+    @pytest.mark.parametrize('accept', [
+        lambda x, y: x and y, lambda x, y: x or y,
+        lambda x, y: x == y, lambda x, y: (not x) or y,
+        lambda x, y: x != y])
+    def test_same_counts(self, accept):
+        assert self.count_on_shape(accept, True) == \
+            self.count_on_shape(accept, False)
+
+
 class TestCocycleFast:
     def test_counts(self):
         (name, G, advice, B), = COCYCLE
@@ -212,6 +288,65 @@ class TestCocycleFast:
         assert G.count_equation_solutions("x*y = y*x", advice, x=g) == \
             B.centralizer(g)
         assert G.identity(advice) == B.e
+
+
+class TestReviewRegressions:
+    def test_counts_beyond_sys_maxsize(self):
+        """`len` is limited to sys.maxsize; the counts are not."""
+        c = CutRankGroups(3)
+        n = 40                                    # |G| = 3^41 > 2^63
+        advice, G = c.advice(n, c.clique_form(n)), GroupCounter(c)
+        pairs = c.evaluate_implicit('M(x,y,z) and M(y,x,z)', advice)
+        with pytest.raises(OverflowError):        # why `count` exists
+            len(pairs)
+        assert pairs.count() == (3 ** n + 2) * 3 ** (n + 1)
+        assert G.group_order(advice) == 3 ** (n + 1)
+        assert G.conjugacy_class_count(advice) == 3 ** n + 2
+        assert G.commuting_probability(advice) == \
+            Fraction(3 ** n + 2, 3 ** (n + 1))
+
+    def test_tree_counts_beyond_sys_maxsize(self):
+        c = CutRankTreeGroups(2)
+        n = 64                                    # |G| = 2^65
+        advice = c.advice(c.balanced(n), c.clique_form(n))
+        assert GroupCounter(c).group_order(advice) == 2 ** (n + 1)
+
+    def test_identity_of_a_deep_advice_tree(self):
+        """No recursion over the advice: a layout deeper than the recursion
+        limit works (the limit is lowered instead of building a huge one)."""
+        import inspect
+        import sys
+        c = CutRankTreeGroups(2)
+        shape = Tree('x')
+        for _ in range(119):
+            shape = Tree('x', shape, None)        # a chain of 120 sites
+        advice, G = c.advice(shape, {}), GroupCounter(c)
+        old = sys.getrecursionlimit()
+        sys.setrecursionlimit(len(inspect.stack(0)) + 80)
+        try:
+            sols = c.evaluate_implicit('M(u,u,u)', advice)
+            with pytest.raises(RecursionError):   # the scenario is deep enough
+                next(iter(sols))
+            assert G.identity(advice) == ((0,), (0,) * 120)
+            assert G.group_order(advice) == 2 ** 121
+            assert G.count_equation_solutions("x^2 = 1", advice) == 2 ** 121
+            assert G.order_statistics(advice) == {1: 1, 2: 2 ** 121 - 1}
+        finally:
+            sys.setrecursionlimit(old)
+
+    def test_identity_of_a_long_word_advice(self):
+        import inspect
+        import sys
+        c = CutRankGroups(3)
+        advice, G = c.advice(80, c.clique_form(80)), GroupCounter(c)
+        old = sys.getrecursionlimit()
+        sys.setrecursionlimit(len(inspect.stack(0)) + 45)
+        try:
+            with pytest.raises(RecursionError):   # the scenario is deep enough
+                next(iter(c.evaluate_implicit('M(u,u,u)', advice)))
+            assert G.identity(advice) == ((0,), (0,) * 80)
+        finally:
+            sys.setrecursionlimit(old)
 
 
 # --------------------------------------------------- closed formulas
@@ -465,7 +600,52 @@ class TestRejections:
         with pytest.raises(ValueError, match="alphabet"):
             G.count_equation_solutions("[x,y] = 1", adv)
         with pytest.raises(ValueError, match="alphabet"):
-            G.order_statistics(adv)
+            G.count_equation_solutions("x^16 = 1", adv)
+
+    def test_guard_covers_every_counting_method(self):
+        """Z/16 member: k(G), commuting probability and the centre need three
+        tapes (16^3 = 4096) and must raise, not run out of memory."""
+        c = CutRankGroups(2, d=4)
+        G, adv = GroupCounter(c), c.advice(2, {(2, 1): (1,)})
+        for call in (G.conjugacy_class_count, G.commuting_probability,
+                     G.center_size):
+            with pytest.raises(ValueError, match="alphabet"):
+                call(adv)
+
+    def test_guard_depends_on_the_width(self):
+        """Width-2 Z/4 member: the estimate is q^tapes * q^r (the width
+        enlarges the state, not the alphabet), so x*y = y*x (3 tapes) and
+        k(G) raise (they ran out of 5 GB); the centralizer (two tapes, 256)
+        is allowed, see `test_width_two_below_the_cap_runs`."""
+        c = CutRankGroups(2, r=2, d=2)
+        G = GroupCounter(c)
+        adv = c.advice(4, {(3, 1): (1,), (4, 2): (1,), (2, 1): (2,)})
+        with pytest.raises(ValueError, match="alphabet"):
+            G.count_equation_solutions("x*y = y*x", adv)
+        with pytest.raises(ValueError, match="alphabet"):
+            G.conjugacy_class_count(adv)
+        with pytest.raises(ValueError, match="alphabet"):
+            G.center_size(adv)
+
+    def test_width_two_below_the_cap_runs(self):
+        """The guard must not refuse cheap width-2 work: the Z/4 centralizer
+        and [x,y] = 1 on a width-2 Z/3 member agree with brute force."""
+        c = CutRankGroups(2, r=2, d=2)
+        form = {(3, 1): (1,), (4, 2): (1,), (2, 1): (2,)}
+        G, adv = GroupCounter(c), c.advice(4, form)
+        B = Brute(cutrank_elements(c, 4),
+                  lambda g, h: c.multiply(4, form, g, h))
+        g = B.elems[400]
+        assert G.centralizer_size(g, adv) == B.centralizer(g)
+
+        c3 = CutRankGroups(3, r=2)
+        form3 = {(3, 1): (1,), (4, 2): (1,), (2, 1): (1,)}
+        G3, adv3 = GroupCounter(c3), c3.advice(4, form3)
+        B3 = Brute(cutrank_elements(c3, 4),
+                   lambda g, h: c3.multiply(4, form3, g, h))
+        expected = sum(B3.mul(x, y) == B3.mul(y, x)
+                       for x, y in it.product(B3.elems, B3.elems))
+        assert G3.count_equation_solutions(["[x,y] = 1"], adv3) == expected
 
     def test_too_many_tapes_is_a_value_error_not_memory_exhaustion(self):
         """7^(1+2) (order 343): x^7 = 1 needs four open tapes over Z/7, an

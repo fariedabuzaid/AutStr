@@ -9,16 +9,24 @@ finite members of the class-2 group classes `CutRankGroups` (words),
 member's advice, so no automaton is compiled and members whose automata cannot
 be built (chain-ring members) are covered.
 
-Source (as stated in the proposal; the paper's PDF could not be read text-wise,
-so these statements are unverified against it): F. Abu Zaid et al., *Taming the
-Wild Stratum: Class-2 Groups of Bounded Rank-Width*, section "The decomposition
-as a data structure": Proposition
-"counting solutions" (the count of a quantifier-free formula with uniquely
-determined auxiliaries is a run-counting DP with O(|advice|) arithmetic
-operations, no subset construction) and Corollary "conjugacy classes"
-(k(G) = #{(x,y,z) : M(x,y,z) and M(y,x,z)} / |G|, Burnside).
+Source: F. Abu Zaid, *Taming the Wild Stratum: Class-2 Groups of Bounded
+Rank-Width* (preprint,
+https://fariedabuzaid.github.io/uploads/taming-wild-stratum-rank-width.pdf),
+section "The decomposition as a data structure". Proposition "counting
+solutions": for a quantifier-free formula psi in {M, eq} the number of
+solutions is computed by a run-counting DP with O(``|advice|``) arithmetic
+operations and no subset construction. Corollary "conjugacy classes"
+(Burnside): the number of commuting pairs is k(G) * ``|G|``, counted as
+#{(x,y,z) : M(x,y,z) and M(y,x,z)} and divided by ``|G|``, which is
+:math:`p^{d(|X|+|Z|)}`.
+The paragraph after the corollary: the same argument counts every
+quantifier-free system whose auxiliaries are uniquely determined (example:
+x^m = 1, with the identity as the unique e with M(e,e,e)); these counts are
+numbers, not first-order properties. `count_equation_solutions` rests on that
+remark. The running example of the paper (d = 1, k(G) = 2p^3 - p) is a test and
+a benchmark case.
 
-Cost. The O(|advice|) bound holds for fixed p, d, r and a given advice, and only
+Cost. The O(``|advice|``) bound holds for fixed p, d, r and a given advice, and only
 for quantifier-free formulas: `group_order`, `conjugacy_class_count`,
 `commuting_probability`, `centralizer_size`, `conjugacy_class_size`,
 `order_statistics`, `exponent` and `count_equation_solutions` are
@@ -29,21 +37,38 @@ auxiliaries. Measured in the development sandbox (p = 3, extraspecial of order
 3^5): k(G) 0.1 s, ``[x,y] = 1`` 0.8 s, ``[x,y] = z`` 7 s, and ``[x,y] = z``
 together with ``x^3 = 1`` 170 s (50 s on order 27); keep systems to about
 five variables. `count_equation_solutions` (hence `order_statistics` and
-`exponent`) raises a `ValueError` when q^(open tapes) exceeds 3^6 = 729, where
-q = p^d is the size of the digit ring Z/q (q = p for d = 1); the width r does
-not enlarge the alphabet. This is a heuristic, not a sharp limit: 729 is the
+`exponent`) raise a `ValueError` before the DP when q^(element tapes)
+exceeds 3^6 = 729, where q = p^d is the size of the digit ring Z/q (q = p for
+d = 1); for width r >= 2 the estimate is q^tapes * q^r, because the width
+enlarges the automaton state (deficit, w in Z_p^r), not the alphabet (one
+digit of Z/q per element and tape). The factor was calibrated on width-2
+members: Z/4 ``x*y = y*x`` (3 tapes, estimate 1024) ran out of 5 GB, while Z/2
+``[x,y] = z`` (5 tapes), Z/3 ``[x,y] = 1`` and ``x^9 = 1`` (4 tapes) finish in
+seconds (estimates 128, 729). The same guard covers
+`conjugacy_class_count` and `commuting_probability` (three tapes),
+`centralizer_size` (two) and `center_size` (three: x, y, z), so for instance
+k(G) is refused for q = 16 (16^3 = 4096). This is a heuristic, not a sharp limit: 729 is the
 largest alphabet measured to finish quickly (p = 3, six open tapes: 170 s; p = 2,
 eight tapes: 72 s), some larger systems finish in minutes with several GB
 (``[x,y] = 1`` at p = 7: 141 s, 3.9 GB). Beyond it the DP ran out of memory at
 5 GB: Z/8 members with x^16 = 1 or ``[x,y] = 1`` (4096), p = 7 with x^7 = 1
 (four tapes, 2401), p = 3 with three equations on seven tapes (2187), p = 2
 with x^63 = 1 (ten tapes, 1024). So `order_statistics` and `exponent` work only
-while the exponent chain fits (for p = 7 not at all: x^7 needs four tapes). For the cocycle class the advice has long instruction
-stretches and a three-variable DP takes several seconds. `center_size` uses a
+while the exponent chain fits (for p = 7 not at all: x^7 needs four tapes).
+The cocycle class pays a much larger constant: its advice has long instruction
+stretches and the composite state holds about 20 register vectors. Measured on
+the paper's running example (d = 1, ``|G|`` = p^5, k = 2p^3 - p): k(G) takes
+1.7 s for p = 2 (257 reachable composite states per node at most) and 150 s for
+p = 3 (6562 states per node), against 0.1 s for the extraspecial word member at
+p = 3. Brute force over the :math:`|G|^2` pairs needs under a second for both,
+and the class-2 commutator-rank algorithm milliseconds (see the benchmark), so
+the DP pays off only where enumeration of :math:`|G|^2` pairs is out of reach. States
+that can no longer accept (a dead component of a conjunction) are merged into
+one, which cut the p = 2 time from 20 s to 1.7 s. `center_size` uses a
 quantified formula (``all y. all z. ...``), counted exactly through the
 on-the-fly subset construction, without the paper's linear bound;
 quantifier-free alternatives (the commutator map, or power sums
-sum_g |C(g)|^j) are not implemented.
+:math:`\\sum_g |C(g)|^j`) are not implemented.
 Finding a layout (the advice) for a given group is a separate problem.
 
 Conventions. Words are written over lower-case variable names with ``*``
@@ -93,7 +118,7 @@ def _tokens(text: str) -> List[Tuple[str, str]]:
 
 class _Parser:
     """word := term ('*' term)*;  term := atom ('^' INT)?;
-    atom := NAME | '1' | '(' word ')' | '[' word ',' word ']'."""
+    atom := NAME, '1', '(' word ')' or '[' word ',' word ']'."""
 
     def __init__(self, text: str):
         self.text = text
@@ -421,21 +446,42 @@ class GroupCounter:
                                                 **fixed)
         return self.klass.evaluate_implicit(phi, advice, **fixed)
 
+    def _check_cost(self, tapes: int):
+        """Raise `ValueError` before the DP when `tapes` element tapes (open
+        or quantified variables) would need more than `MAX_ALPHABET` letters
+        per position: q^tapes, q = p^d the digit ring. A width-r member
+        (r >= 2) has the same alphabet but a larger automaton state
+        (deficit, w in Z_p^r), so the cost is scaled by q^r there, a rough
+        factor calibrated on width-2 members (Z/4: 2 tapes fine, 3 tapes out
+        of memory; Z/2 with 5 and Z/3 with 4 tapes finish in seconds)."""
+        q = getattr(self.klass, 'q', self.p)
+        r = getattr(self.klass, 'r', 1)
+        size = q ** tapes * (q ** r if r > 1 else 1)
+        if size > MAX_ALPHABET:
+            raise ValueError(
+                f"{tapes} element variables over Z/{q} (width {r}) need an "
+                f"alphabet of q^tapes = {q ** tapes} letters per position "
+                f"(cost estimate {size} > {MAX_ALPHABET}), "
+                "beyond what the DP can hold in memory; use fewer variables "
+                "or smaller exponents")
+
     def count_satisfying(self, phi: str, advice, **fixed) -> int:
         """The number of assignments of the open free variables of `phi` (an
         nltk formula over ``M``, ``Eq``, e.g. ``'M(x,y,z) and M(y,x,z)'``) on
         the member presented by `advice`; variables given as keyword
         arguments are fixed to those elements. Equal to
-        ``len(klass.evaluate_implicit(...))``; linear in the advice for
+        ``klass.evaluate_implicit(...).count()`` (an unrestricted Python int,
+        unlike ``len``); linear in the advice for
         quantifier-free `phi`, see the module docstring otherwise."""
-        return len(self._solutions(phi, advice, fixed))
+        return self._solutions(phi, advice, fixed).count()
 
     # -- invariants -------------------------------------------------------
 
     def group_order(self, advice) -> int:
-        """|G|, the count of ``Eq(x,x)``.
+        """``|G|``, the count of ``Eq(x,x)``.
 
-        :raises ValueError: if `advice` presents no group (|G| >= 1 always)."""
+        :raises ValueError: if `advice` presents no group (``|G|`` >= 1
+            always)."""
         order = self.count_satisfying('Eq(x,x)', advice)
         if order == 0:
             raise ValueError("not a valid advice: it presents no element")
@@ -443,10 +489,11 @@ class GroupCounter:
 
     def _commuting_pairs(self, advice) -> int:
         # z = x*y = y*x is unique, so triples are in bijection with pairs
+        self._check_cost(3)
         return self.count_satisfying('M(x,y,z) and M(y,x,z)', advice)
 
     def conjugacy_class_count(self, advice) -> int:
-        """k(G) = #{commuting pairs} / |G| (Burnside; the paper's Corollary
+        """k(G) = #{commuting pairs} / ``|G|`` (Burnside; the paper's Corollary
         "conjugacy classes"), quantifier-free."""
         order = self.group_order(advice)
         pairs = self._commuting_pairs(advice)
@@ -456,12 +503,13 @@ class GroupCounter:
         return k
 
     def commuting_probability(self, advice) -> Fraction:
-        """The probability that two uniform elements commute, k(G)/|G|."""
+        """The probability that two uniform elements commute, k(G)/``|G|``."""
         order = self.group_order(advice)
         return Fraction(self._commuting_pairs(advice), order * order)
 
     def centralizer_size(self, g, advice) -> int:
-        """|C_G(g)|: the y with g*y = y*g (quantifier-free)."""
+        """``|C_G(g)|``: the y with g*y = y*g (quantifier-free)."""
+        self._check_cost(2)
         size = self.count_satisfying('M(g,y,z) and M(y,g,z)', advice, g=g)
         if size == 0:                 # g itself always commutes with g
             raise ValueError("not a valid advice or element: empty "
@@ -469,14 +517,15 @@ class GroupCounter:
         return size
 
     def conjugacy_class_size(self, g, advice) -> int:
-        """|G| / |C_G(g)|, the size of the conjugacy class of g."""
+        """``|G| / |C_G(g)|``, the size of the conjugacy class of g."""
         return self.group_order(advice) // self.centralizer_size(g, advice)
 
     def center_size(self, advice) -> int:
-        """|Z(G)|, counted from ``all y. all z. (M(x,y,z) -> M(y,x,z))``.
+        """``|Z(G)|``, counted from ``all y. all z. (M(x,y,z) -> M(y,x,z))``.
         This has a quantifier, so it runs through the on-the-fly subset
         construction and does not have the paper's linear bound."""
         self.group_order(advice)              # rejects advice without a group
+        self._check_cost(3)                   # x, y, z
         return self.count_satisfying(
             'all y.(all z.(M(x,y,z) -> M(y,x,z)))', advice)
 
@@ -495,14 +544,7 @@ class GroupCounter:
             raise ValueError(f"fixed variables {sorted(unknown)} occur in "
                              "no equation")
         self.group_order(advice)              # rejects advice without a group
-        open_tapes = len(names) - len(fixed) + len(aux)
-        q = getattr(self.klass, 'q', self.p)  # digits lie in Z/q, q = p^d
-        if q ** open_tapes > MAX_ALPHABET:
-            raise ValueError(
-                f"{open_tapes} open variables over Z/{q} need an "
-                f"alphabet of {q ** open_tapes} > {MAX_ALPHABET} tuples "
-                "per position, beyond what the DP can hold in memory; use "
-                "fewer variables or smaller exponents")
+        self._check_cost(len(names) - len(fixed) + len(aux))
         if tr.e_used:
             fixed = dict(fixed, **{tr.e: self.identity(advice)})
         return self.count_satisfying(phi, advice, **fixed)
@@ -510,7 +552,7 @@ class GroupCounter:
     def identity(self, advice):
         """The identity element of the member, found as the unique solution
         of ``M(u,u,u)`` (the only idempotent of a group)."""
-        sol = next(iter(self._solutions('M(u,u,u)', advice, {})), None)
+        sol = self._solutions('M(u,u,u)', advice, {}).first()
         if sol is None:
             raise ValueError("not a valid advice: it presents no group")
         return sol['u']
@@ -518,7 +560,7 @@ class GroupCounter:
     def order_statistics(self, advice) -> Dict[int, int]:
         """{order: number of elements of that order}. The group is a p-group,
         so the orders are powers of p; the count of ``x^(p^j) = 1`` for
-        j = 0, 1, ... (until it reaches |G|) is differenced."""
+        j = 0, 1, ... (until it reaches ``|G|``) is differenced."""
         order = self.group_order(advice)
         stats, prev, j = {}, 0, 0
         while True:

@@ -44,6 +44,7 @@ SLOW = {
     "tests/test_group_counting.py::TestCocycleMember::test_centralizers_classes_centre",
     "tests/test_group_counting.py::TestCocycleMember::test_equation_systems",
     "tests/test_group_counting.py::TestCocycleMember::test_commutator_convention_against_multiply",
+    "tests/test_group_counting.py::TestRunningExample::test_classes_centre_centralizers",
 }
 
 MEMORY_HEAVY: set = set()
