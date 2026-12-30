@@ -59,6 +59,7 @@ args=(
   --symlink usr/lib /lib
   --proc /proc
   --dev /dev
+  --tmpfs /dev/shm
   --tmpfs /tmp
   --dir /tmp/home
   --tmpfs /home
