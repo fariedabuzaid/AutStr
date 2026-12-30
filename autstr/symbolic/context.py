@@ -13,6 +13,7 @@ from typing import Dict, List, Optional, Sequence, Union
 from autstr.symbolic import expr as E
 from autstr.symbolic.compiler import Compiler, CompileError, restore
 from autstr.symbolic.signature import Function, Signature
+from autstr.utils.automata_tools import check_n_max
 
 
 class SymbolicSymbolError(Exception):
@@ -383,6 +384,18 @@ class Relation:
     def is_finite(self) -> bool:
         """Whether finitely many tuples satisfy the relation."""
         return self.ctx.backend.is_finite(self.dfa)
+
+    def count(self, n_max: int) -> list:
+        """Number of tuples whose longest encoded component has length n, for
+        n = 0..n_max (word engine, single structures). A relation without
+        variables has the one empty tuple, of norm 0."""
+        n_max = check_n_max(n_max)
+        return self.ctx.backend.count(self.dfa, n_max, self.arity)
+
+    def growth(self):
+        """Growth class of the relation by norm: 'finite',
+        ('polynomial', degree) or 'exponential'."""
+        return self.ctx.backend.growth(self.dfa, self.arity)
 
     def reorder(self, variables: Sequence[str]) -> 'Relation':
         """The same relation with its tapes permuted into the given order."""

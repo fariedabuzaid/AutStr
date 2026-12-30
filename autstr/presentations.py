@@ -3,7 +3,10 @@ from typing import Dict, Optional, Union, List
 
 from autstr.sparse_automata import SparseDFA, SparseDFASerializer
 from autstr.utils.automata_tools import pad, unpad, projection, expand, stack
-from autstr.utils.automata_tools import zero, one  
+from autstr.utils.automata_tools import zero, one
+from autstr.utils.automata_tools import (
+    canonical, check_n_max, count_tuples_by_norm, growth_class,
+)
 from autstr.utils.logic import (
     get_free_elementary_vars, leading_block_query, optimize_query,
 )
@@ -395,6 +398,71 @@ class AutomaticPresentation(DeferredRelations):
                 dfa_phi = self._build_automaton(phi)
 
         return dfa_phi
+
+    def count(self, phi: Union[str, logic.Expression], n_max: int) -> List[int]:
+        """Counts the satisfying tuples of `phi` by norm.
+
+        Entry ``n`` is the number of assignments of the free variables of
+        `phi` (domain words, *not* equivalence classes: a quotient presentation
+        counts representatives) whose longest component has length exactly
+        ``n``, for ``n = 0..n_max``. Exact integers. The norm of a tuple (the
+        maximum of its component lengths, i.e. the length of its canonical
+        convolution) is this library's convention: it extends the element
+        length ``‖a‖`` of Blumensath (arXiv:2505.22821, Section 2), whose
+        Def. 3.1 counts elements with ``‖a‖ <= n``, the cumulative sum of
+        this count (for a unary relation). A sentence has no free variable: its single (empty) tuple has
+        norm 0, so the result is ``[1, 0, ...]`` if it holds and all zeros
+        otherwise.
+
+        :param phi: the first-order formula.
+        :param n_max: the largest norm, ``>= 0``.
+        """
+        n_max = check_n_max(n_max)
+        if isinstance(phi, str):
+            phi = logic.Expression.fromstring(phi)
+        if not get_free_elementary_vars(phi):
+            return [int(self.check(phi))] + [0] * n_max
+        return self.count_relation(self.evaluate(phi), n_max)
+
+    def growth(self, phi: Union[str, logic.Expression]):
+        """The growth class of the relation defined by `phi`, counted by norm
+        as in `count`: ``'finite'``, ``('polynomial', d)`` (the count by norm
+        is O(n^d) and the cumulative count Theta(n^(d+1)); the count itself
+        can be 0 for infinitely many n when cycles have period > 1) or
+        ``'exponential'``. Krieger, Rampersad, Shallit, arXiv:0711.4990, Thm. 5 (degree)
+        and Section 3.2 after Lemma 8 (the classes r = 0 / 1 / > 1 of the
+        spectral radius; Lemma 8 itself is the Θ(r^m m^(d-1)) bound). A sentence is ``'finite'``. Growth only *refutes*
+        presentability claims; this method does not decide any.
+        """
+        if isinstance(phi, str):
+            phi = logic.Expression.fromstring(phi)
+        if not get_free_elementary_vars(phi):
+            return 'finite'
+        return self.growth_relation(self.evaluate(phi))
+
+    def _well_formed(self, dfa: SparseDFA) -> SparseDFA:
+        """Restrict a relation automaton to the well-formed convolutions of
+        tuples of universe words. `evaluate` does not guarantee this: a
+        disjunction expands its operands without a domain restriction, so its
+        automaton may accept empty components or padding inside a tape."""
+        # Tape by tape (U is stored padded): the product stays bounded by the
+        # relation instead of building the |U|^k domain product.
+        arity = dfa.symbol_arity
+        for i in range(arity):
+            domain_i = expand(self.automata['U'], new_arity=arity,
+                              pos=[i]).minimize()
+            dfa = dfa.intersection(domain_i).minimize()
+        return dfa
+
+    def count_relation(self, dfa: SparseDFA, n_max: int) -> List[int]:
+        """`count` for an already evaluated relation automaton."""
+        return count_tuples_by_norm(self._well_formed(dfa), check_n_max(n_max),
+                                    self.padding_symbol)
+
+    def growth_relation(self, dfa: SparseDFA):
+        """`growth` for an already evaluated relation automaton."""
+        return growth_class(canonical(self._well_formed(dfa),
+                                      self.padding_symbol))
 
     def _build_automaton(self, phi: logic.Expression, verbose=False, init=True) -> SparseDFA:
         """
