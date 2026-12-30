@@ -155,6 +155,31 @@ class TestQueries:
             want = g.to_networkx().number_of_edges() > 0
             assert sta.accepts(tw1.advice(g)) == want, g.tree
 
+    def test_accepts_batch_on_advice_chains(self, tw1):
+        """Batch vs per-tree `accepts` and networkx on width-1 advice trees
+        (long left-deep chains, the scalar regime)."""
+        rng = random.Random(14)
+        sta, _ = tw1.evaluate(HAS_EDGE)
+        graphs = [random_graph(rng, 1, max_size=8) for _ in range(25)]
+        graphs += [chain_graph([(0, ())] + [(1, (0,)), (0, (1,))] * 150)]
+        graphs += [chain_graph([(0, ())])]     # single vertex
+        advice = [tw1.advice(g) for g in graphs]
+        got = sta.accepts_batch(advice)
+        assert list(got) == [sta.accepts(a) for a in advice]
+        assert list(got) == [g.to_networkx().number_of_edges() > 0
+                             for g in graphs]
+
+    def test_accepts_batch_connectedness(self, tw1):
+        rng = random.Random(15)
+        sta, _ = tw1.evaluate(CONNECTED)
+        graphs = [random_graph(rng, 1, max_size=8) for _ in range(25)]
+        advice = [tw1.advice(g) for g in graphs]
+        got = sta.accepts_batch(advice)
+        want = [nx.is_connected(g.to_networkx()) for g in graphs]
+        assert any(want) and not all(want)
+        assert list(got) == [sta.accepts(a) for a in advice]
+        assert list(got) == want
+
     def test_get_structure(self, tw1):
         rng = random.Random(6)
         g = random_graph(rng, 1, max_size=6)

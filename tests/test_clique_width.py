@@ -122,6 +122,19 @@ class TestQueries:
             assert cw2.check(TWO_COL, graph) == \
                 nx.is_bipartite(graph.to_networkx()), graph.vertices
 
+    def test_batched_decision_equals_the_single_decisions(self, cw2):
+        """`accepts_batch` over many advice trees: same answers as `accepts`
+        and as networkx."""
+        automaton, _ = cw2.evaluate(TWO_COL)
+        graphs = [CliqueWidthGraph.clique(n) for n in range(1, 8)] + \
+            [CliqueWidthGraph.complete_bipartite(a, b)
+             for a in range(1, 5) for b in range(1, 5)]
+        advice = [cw2.advice(g) for g in graphs]
+        got = automaton.accepts_batch(advice)
+        assert list(got) == [automaton.accepts(t) for t in advice]
+        assert list(got) == [nx.is_bipartite(g.to_networkx()) for g in graphs]
+        assert list(automaton.accepts_batch(advice[:1])) == list(got[:1])
+
     def test_get_structure(self, cw2):
         structure = cw2.get_structure(CliqueWidthGraph.clique(3))
         assert structure.check('exists x.(exists y.(E(x,y)))')
