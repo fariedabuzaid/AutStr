@@ -146,6 +146,18 @@ def convolve_trees(trees: Sequence[Tree], base_alphabet: Set,
 def _as_index_array(values, name: str) -> np.ndarray:
     """int64 array of integer-valued input; fractional, boolean or other
     non-integer values are rejected instead of being truncated."""
+    if not isinstance(values, np.ndarray):
+        # NumPy coerces a mixed [0, True] to an integer array, hiding the
+        # boolean: look at the elements before converting.
+        try:
+            objs = np.asarray(values, dtype=object)
+        except (ValueError, TypeError):
+            objs = None
+        if objs is not None and any(
+                isinstance(v, (bool, np.bool_))
+                or (isinstance(v, np.ndarray) and v.dtype.kind == 'b')
+                for v in objs.ravel()):
+            raise ValueError(f"{name} must be integers, got boolean values")
     arr = np.asarray(values)
     if arr.size and not np.issubdtype(arr.dtype, np.integer):
         raise ValueError(f"{name} must be integers, got dtype {arr.dtype}")

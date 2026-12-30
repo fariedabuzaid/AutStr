@@ -497,6 +497,17 @@ class TestAcceptsBatch:
         for roots in ([0.9], [True], np.array([0.5])):    # no truncation
             with pytest.raises(ValueError):
                 s.run_forest([0, 0], [-1, 0], [-1, -1], roots)
+        # mixed int/bool sequences: NumPy would coerce them to integers
+        for roots in ([0, True], (1, np.bool_(False)), [[0], [True]],
+                      [0, np.array(True)]):
+            with pytest.raises(ValueError):
+                s.run_forest([0, 0], [-1, 0], [-1, -1], roots)
+        with pytest.raises(ValueError):
+            s.run([0, np.array(True)], [-1, -1], [-1, -1])
+        with pytest.raises(ValueError):
+            s.run_forest([0, True], [-1, 0], [-1, -1], [0])
+        with pytest.raises(ValueError):
+            s.run_forest([0, 0], [-1, True], [-1, -1], [0])
         with pytest.raises(ValueError):               # empty tree has no root
             s.run([], [], [])
         assert s.run([0], [-1], [-1]) == 1
