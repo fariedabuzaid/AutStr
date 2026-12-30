@@ -1221,7 +1221,8 @@ class CocycleRankWidthGroups(SymbolicClassWrapper):
                 child = left if right is None else right
                 return child if child == ('d', sym[args[1]]) else 'dead'
             return ImplicitTA(args, step,
-                              lambda st: st != 'dead' and st is not None)
+                              lambda st: st != 'dead' and st is not None,
+                              dead=lambda st: st == 'dead')
 
         def Dom(args):
             return shape(args, lambda sym: sym[args[1]] in element_letters)
@@ -1238,7 +1239,8 @@ class CocycleRankWidthGroups(SymbolicClassWrapper):
                 return 'ok' if self._shape_step(sym[args[0]], left,
                                                 right) is not None \
                     else 'dead'
-            return ImplicitTA(args, step, lambda st: st == 'ok')
+            return ImplicitTA(args, step, lambda st: st == 'ok',
+                              dead=lambda st: st == 'dead')
 
         def M(args):
             adv, xv, yv, zv = args
@@ -1246,7 +1248,7 @@ class CocycleRankWidthGroups(SymbolicClassWrapper):
                 args,
                 lambda sym, left, right: self._m_step(
                     left, right, (sym[adv], sym[xv], sym[yv], sym[zv])),
-                self._m_accepting)
+                self._m_accepting, dead=lambda st: st == 'dead')
 
         return {'Dom': Dom, 'Adv': Adv, 'M': M, 'Eq': Eq}
 

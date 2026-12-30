@@ -1048,18 +1048,23 @@ class CutRankTreeGroups(SymbolicClassWrapper):
             anode, enode = anode.left, enode.left
         a = []
 
-        def rec(an, en):
+        # post-order with an explicit stack: the layout can be deeper than the
+        # recursion limit
+        stack = [(anode, enode, False)]
+        while stack:
+            an, en, visited = stack.pop()
+            if visited:
+                a.append(int(en.label))
+                continue
             if self.factored:
                 while an.label in self.entry_letters:
                     an, en = ((an.left, en.left) if an.left is not None
                               else (an.right, en.right))
-            if an.left is not None:
-                rec(an.left, en.left)
+            stack.append((an, en, True))
             if an.right is not None:
-                rec(an.right, en.right)
-            a.append(int(en.label))
-
-        rec(anode, enode)
+                stack.append((an.right, en.right, False))
+            if an.left is not None:
+                stack.append((an.left, en.left, False))
         return tuple(b), tuple(a)
 
     @property

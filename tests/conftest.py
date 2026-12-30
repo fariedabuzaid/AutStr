@@ -44,6 +44,13 @@ SLOW = {
     "tests/test_boolean_algebras.py::test_atomic_with_infinitely_many_atoms",
     "tests/test_boolean_algebras.py::test_four_classes_for_k2",
     "tests/test_boolean_algebras.py::test_equivalence_classes_are_the_tail_vectors",
+    "tests/test_group_counting.py::TestRingMembers::test_z8",
+    "tests/test_group_counting.py::TestRingMembers::test_width_two_z4",
+    "tests/test_group_counting.py::TestCocycleMember::test_order_classes_probability",
+    "tests/test_group_counting.py::TestCocycleMember::test_centralizers_classes_centre",
+    "tests/test_group_counting.py::TestCocycleMember::test_equation_systems",
+    "tests/test_group_counting.py::TestCocycleMember::test_commutator_convention_against_multiply",
+    "tests/test_group_counting.py::TestRunningExample::test_classes_centre_centralizers",
 }
 
 MEMORY_HEAVY = {

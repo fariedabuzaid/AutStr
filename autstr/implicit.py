@@ -155,10 +155,16 @@ class ImplicitTA:
     def __init__(self, tapes: Iterable[str],
                  step: Callable[[Dict[str, object], object, object], object],
                  accepting: Callable[[object], bool],
-                 memo_size: Optional[int] = -1):
+                 memo_size: Optional[int] = -1,
+                 dead: Optional[Callable[[object], bool]] = None):
         self.tapes: FrozenSet[str] = frozenset(tapes)
         self._step = step
         self._accepting = accepting
+        # optional predicate for absorbing rejecting states: a state for which
+        # `dead` holds accepts nothing from any context, and so does every
+        # state above it. `ta_product` uses it to merge all states that can no
+        # longer accept into one (smaller composite state sets in the counts).
+        self.dead = dead
         self._order = tuple(sorted(self.tapes))
         if memo_size == -1:
             memo_size = DEFAULT_TA_MEMO_SIZE
@@ -201,18 +207,47 @@ def ta_atom(sta, tapes: Sequence[str]) -> ImplicitTA:
     return ImplicitTA(tapes, step, lambda s: bool(sta.is_accepting[s]))
 
 
+_PRODUCT_DEAD = "<dead product>"
+
+
 def ta_product(a: ImplicitTA, b: ImplicitTA,
                accept: Callable[[bool, bool], bool]) -> ImplicitTA:
+    """Product automaton. If a component has an absorbing rejecting state
+    (`ImplicitTA.dead`) and `accept` cannot hold once that component rejects,
+    every state in which it is dead collapses to one sentinel: such a state
+    never accepts, whatever the other component does, so the count over
+    composite states is unchanged but the state sets stay small."""
     def split(state):
         return (None, None) if state is None else state
 
+    # a component that is dead forces the product to reject iff accept is
+    # False for both outcomes of the other component
+    a_kills = a.dead is not None and not accept(False, False) \
+        and not accept(False, True)
+    b_kills = b.dead is not None and not accept(False, False) \
+        and not accept(True, False)
+    prune = a_kills or b_kills
+
     def step(symbol, left, right):
+        if prune and (left == _PRODUCT_DEAD or right == _PRODUCT_DEAD):
+            return _PRODUCT_DEAD
         la, lb = split(left)
         ra, rb = split(right)
-        return (a.step(symbol, la, ra), b.step(symbol, lb, rb))
+        sa = a.step(symbol, la, ra)
+        if a_kills and a.dead(sa):
+            return _PRODUCT_DEAD
+        sb = b.step(symbol, lb, rb)
+        if b_kills and b.dead(sb):
+            return _PRODUCT_DEAD
+        return (sa, sb)
 
-    return ImplicitTA(a.tapes | b.tapes, step,
-                      lambda s: accept(a.accepting(s[0]), b.accepting(s[1])))
+    def accepting(s):
+        if prune and s == _PRODUCT_DEAD:
+            return False
+        return accept(a.accepting(s[0]), b.accepting(s[1]))
+
+    return ImplicitTA(a.tapes | b.tapes, step, accepting,
+                      dead=(lambda s: s == _PRODUCT_DEAD) if prune else None)
 
 
 def ta_complement(a: ImplicitTA) -> ImplicitTA:
@@ -311,14 +346,36 @@ class StringSolutionSet:
         self._counts = counts
         self._init = init
 
-    def __len__(self):
+    def count(self) -> int:
+        """The exact number of solutions as a Python int. Unlike `len`, not
+        limited to `sys.maxsize`."""
         return self._counts[0].get(self._init, 0)
 
+    def __len__(self):
+        return self.count()
+
     def __bool__(self):
-        return len(self) > 0
+        return self.count() > 0
+
+    def first(self):
+        """One solution `{var: word}` (``None`` if there is none), found by an
+        iterative walk: no recursion, so any length is fine."""
+        if not self.count():
+            return None
+        words = {v: [] for v in self.variables}
+        s = self._init
+        for i in range(self._length):
+            nxt = self._counts[i + 1]
+            for tup, s2 in self._edges[i][s]:
+                if nxt.get(s2, 0):
+                    for v, x in zip(self.variables, tup):
+                        words[v].append(x)
+                    s = s2
+                    break
+        return words
 
     def __iter__(self):
-        if not len(self):
+        if not self.count():
             return
         words = {v: [] for v in self.variables}
 
@@ -367,26 +424,78 @@ class TreeSolutionSet:
                 if anynode.right is not None else None)
         return anynode, lmap, rmap
 
-    def _table(self, node_map):
-        anynode, lmap, rmap = self._maps(node_map)
-        ltab = self._table(lmap) if lmap else {None: 1}
-        rtab = self._table(rmap) if rmap else {None: 1}
-        base = {t: node_map[t].label for t in self._fixed}
-        out = {}
-        for tup in self._tuples:
-            sym = {**base, **dict(zip(self.variables, tup))}
-            for l, cl in ltab.items():
-                for r, cr in rtab.items():
-                    s = self._a.step(sym, l, r)
-                    out[s] = out.get(s, 0) + cl * cr
-        self._tables[id(anynode)] = out
-        return out
+    def _table(self, root_map):
+        """The per-node state counts, bottom-up with an explicit stack (the
+        input can be deeper than the recursion limit); returns the root's."""
+        stack = [(root_map, False)]
+        while stack:
+            node_map, done = stack.pop()
+            anynode, lmap, rmap = self._maps(node_map)
+            if not done:
+                stack.append((node_map, True))
+                for child in (lmap, rmap):
+                    if child:
+                        stack.append((child, False))
+                continue
+            ltab = self._tables[id(lmap[self._fixed[0]])] if lmap else {None: 1}
+            rtab = self._tables[id(rmap[self._fixed[0]])] if rmap else {None: 1}
+            base = {t: node_map[t].label for t in self._fixed}
+            out = {}
+            for tup in self._tuples:
+                sym = {**base, **dict(zip(self.variables, tup))}
+                for l, cl in ltab.items():
+                    for r, cr in rtab.items():
+                        s = self._a.step(sym, l, r)
+                        out[s] = out.get(s, 0) + cl * cr
+            self._tables[id(anynode)] = out
+        return self._tables[id(self._maps(root_map)[0])]
+
+    def count(self) -> int:
+        """The exact number of solutions as a Python int. Unlike `len`, not
+        limited to `sys.maxsize`."""
+        return self._total
 
     def __len__(self):
         return self._total
 
     def __bool__(self):
         return self._total > 0
+
+    def first(self):
+        """One solution `{var: Tree}` (``None`` if there is none), found top
+        down with an explicit stack: no recursion, so any depth is fine."""
+        target = next((s for s, cn in self._root_tab.items()
+                       if cn and self._a.accepting(s)), None)
+        if target is None:
+            return None
+        result = {}
+        fixed0 = self._fixed[0]
+        stack = [(self._root, target, None, None)]
+        while stack:
+            node_map, tgt, parent, side = stack.pop()
+            anynode, lmap, rmap = self._maps(node_map)
+            ltab = self._tables[id(lmap[fixed0])] if lmap else {None: 1}
+            rtab = self._tables[id(rmap[fixed0])] if rmap else {None: 1}
+            base = {t: node_map[t].label for t in self._fixed}
+            for tup in self._tuples:
+                sym = {**base, **dict(zip(self.variables, tup))}
+                pick = next(((l, r) for l in ltab for r in rtab
+                             if self._a.step(sym, l, r) == tgt), None)
+                if pick is not None:
+                    break
+            else:                                  # pragma: no cover
+                raise RuntimeError("inconsistent count table")
+            trees = {v: Tree(x) for v, x in zip(self.variables, tup)}
+            if parent is None:
+                result = trees
+            else:
+                for v, tr in trees.items():
+                    setattr(parent[v], side, tr)
+            if lmap:
+                stack.append((lmap, pick[0], trees, 'left'))
+            if rmap:
+                stack.append((rmap, pick[1], trees, 'right'))
+        return result
 
     def _enum(self, node_map, target):
         anynode, lmap, rmap = self._maps(node_map)
@@ -421,11 +530,24 @@ class MappedSolutions:
         self._mapper = mapper
         self.variables = base.variables
 
+    def count(self) -> int:
+        """The exact number of solutions as a Python int (`len` is limited
+        to `sys.maxsize`)."""
+        return self._base.count()
+
     def __len__(self):
         return len(self._base)
 
     def __bool__(self):
         return bool(self._base)
+
+    def first(self):
+        """One decoded solution, or ``None``; stack-safe for long words and
+        deep trees (see the base set's `first`)."""
+        sol = self._base.first()
+        if sol is None:
+            return None
+        return {v: self._mapper(w) for v, w in sol.items()}
 
     def __iter__(self):
         for sol in self._base:

@@ -422,6 +422,59 @@ element alphabet as a first-class *fully implicit* presentation. The
 {doc}`implicit-evaluation notebook <notebooks/implicit_evaluation>` also times the
 implicit path against a compiled one.
 
+## Counting in finite class-2 groups
+
+`autstr.group_counting.GroupCounter` turns the exact solution counts of
+`evaluate_implicit` into the usual invariants of computational group theory for
+`CutRankGroups`, `CutRankTreeGroups` and `CocycleRankWidthGroups` members
+(including the ring members whose automata cannot be built):
+
+```python
+from autstr.groups import CutRankGroups
+from autstr.group_counting import GroupCounter
+
+c = CutRankGroups(3)                       # p = 3
+advice = c.advice(4, c.clique_form(4))     # the extraspecial group 3^(1+4)
+G = GroupCounter(c)
+G.group_order(advice)                      # 243
+G.conjugacy_class_count(advice)            # 83 = 3^4 + 3 - 1  (Burnside)
+G.commuting_probability(advice)            # Fraction(83, 243)
+G.centralizer_size(((0,), (1, 0, 0, 0)), advice)   # 81
+G.order_statistics(advice)                 # {1: 1, 3: 242}
+G.count_equation_solutions("[x,y] = 1", advice)    # 20169 = 83 * 243
+G.count_equation_solutions("x^3 = 1", advice)      # 243 (exponent 3)
+```
+
+Words use `*`, `^k` (an integer literal, `x^-1` is the inverse), `1` and the
+commutator `[a,b] = a⁻¹b⁻¹ab`; each product, inverse or identity becomes an `M`
+atom with an auxiliary variable that is uniquely determined, so the count over
+the original variables is exact. Cost: for quantifier-free formulas the count is
+the run-counting DP of F. Abu Zaid, *Taming the Wild Stratum* (preprint,
+<https://fariedabuzaid.github.io/uploads/taming-wild-stratum-rank-width.pdf>),
+Proposition "counting solutions" — O(`|advice|`)
+arithmetic operations for fixed p, d, r and a given advice (finding a layout is a
+separate problem) — and Corollary "conjugacy classes" gives
+k(G) = #{commuting pairs}/`|G|`; the remark after it extends the count to every
+quantifier-free system with uniquely determined auxiliaries (these counts are
+numbers, not first-order properties). The constant is exponential in the number of
+variables, since the DP guesses all digit tuples per position: a power x^m adds
+about log₂ m auxiliaries, so keep systems small: a system whose alphabet
+q^(element variables) exceeds 3⁶ raises a `ValueError` before the DP (q = p^d,
+the size of the digit ring Z/q; for width r ≥ 2 the estimate is multiplied by q^r,
+since the width enlarges the automaton state, not the alphabet; a heuristic limit,
+the DP ran out of memory beyond it in the cases measured). The same guard covers `conjugacy_class_count`,
+`commuting_probability`, `centralizer_size` and `center_size`, and it includes
+`order_statistics` and `exponent` for p = 7. Chained
+exponents `x^2^3` are rejected (write `(x^2)^3`). `center_size` uses a quantified
+formula and is counted through the on-the-fly subset construction, without the
+linear bound; quantifier-free alternatives (commutator map, power sums
+Σ_g `|C(g)|`^j) are not implemented. On the cocycle class the constant is large:
+k(G) of the paper's running example takes 1.7 s for p = 2 and about 150 s for
+p = 3 (an extraspecial word member: 0.1 s), more than brute force over the
+`|G|`² pairs on groups of that size; the DP pays off only where that
+enumeration is out of reach. `benchmarks/group_counting_benchmark.py` compares the
+DP with the standard class-2 algorithm and brute force.
+
 ## How it works
 
 An **automatic presentation** encodes a countable structure so that its domain is a
