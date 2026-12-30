@@ -7,6 +7,13 @@ A list in one place instead of decorators, so moving a test between tiers is
 a one-line change. An entry matches a test id with or without parameters.
 
 Re-measure with `pytest -n auto --durations=30` when the suite changes.
+
+MEMORY_HEAVY lists tests that need gigabytes of memory. They are put into one
+xdist group, and `--dist loadgroup` (pyproject.toml) runs that group on a
+single worker, one test after the other, so that `pytest -n auto` never runs
+two of them at once (CI runners have 16 GB, the agent sandbox kills a command
+at about 60 % of the RAM). Add a test here once it needs more than about 1 GB;
+the same matching rules as for SLOW apply.
 """
 import pytest
 
@@ -39,6 +46,8 @@ SLOW = {
     "tests/test_boolean_algebras.py::test_equivalence_classes_are_the_tail_vectors",
 }
 
+MEMORY_HEAVY: set = set()
+
 
 def pytest_configure(config):
     config.addinivalue_line(
@@ -52,10 +61,14 @@ def pytest_collection_modifyitems(config, items):
         if base in SLOW:
             item.add_marker(pytest.mark.slow)
             found.add(base)
+        if base in MEMORY_HEAVY:
+            item.add_marker(pytest.mark.xdist_group("memory-heavy"))
+            found.add(base)
     # A stale entry would silently move a slow test back into the fast tier,
     # so fail loudly, but only when the whole suite is collected unfiltered.
     whole = all(arg.rstrip("/").endswith("tests") for arg in config.args)
     filtered = config.getoption("-k") or config.getoption("-m")
-    if whole and not filtered and SLOW - found:
+    stale = (SLOW | MEMORY_HEAVY) - found
+    if whole and not filtered and stale:
         raise pytest.UsageError(
-            f"tests/conftest.py: SLOW lists unknown tests: {sorted(SLOW - found)}")
+            f"tests/conftest.py: SLOW or MEMORY_HEAVY lists unknown tests: {sorted(stale)}")
