@@ -194,7 +194,8 @@ jobs:
             no Bash tool. To run anything, use the tool mcp__sbx__run with one shell
             command, e.g. `python -m pytest -q` or `git log --oneline -5`; pipes and `&&`
             work inside the command. It runs in a sandbox without network, with the
-            project's venv. WebFetch is available for checking links and sources.
+            project's venv. WebFetch is a separate tool outside the sandbox and has
+            internet access: use it to check links and sources.
             You cannot edit pyproject.toml, uv.lock, autstr/_version.py, CITATION.cff or
             .github/; a later step sets the version there.
 

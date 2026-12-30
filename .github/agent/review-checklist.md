@@ -80,6 +80,11 @@ mistake, with the PR number, and keep each item short and checkable.
   (check the whole file after large edits). Reuse the engines, the symbolic
   layer, composition and interpretations instead of re-implementing them.
   (#81)
+- **Sources read, not summarized.** Every cited source the code relies on is
+  fetched with WebFetch (it has internet access; only the sandbox is offline)
+  and checked at the places the code uses: definitions, conventions (what is
+  counted, which norm, Θ or O), assumptions. The PR's Source check names the
+  URLs and places. Repeating the proposal's summary is not a check. (#94)
 - **Simplest approach.** If the task allows several approaches, take the
   simplest one that meets it. No process-wide side effects (patched globals,
   environment changes) unless the task asks for them.
