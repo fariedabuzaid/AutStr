@@ -615,6 +615,214 @@ def iterate_language(dfa: SparseDFA, decoder: Callable = None,
 
 
 
+def _transition_counts(dfa: SparseDFA) -> List[Dict[int, int]]:
+    """For each state, the map target -> number of letters (convolution
+    symbols) leading there, read off the dense next-state table.
+
+    Every code below ``m ** arity`` is a genuine convolution symbol (the
+    table has no invalid codes; codes that the diagrams' bit encoding could
+    produce beyond ``m`` per tape are never enumerated), so the counts are
+    exact. Raises ``ValueError`` when the table would exceed
+    `SparseDFA.dense_next`'s size limit (about 16.7 million entries).
+    """
+    table = dfa.dense_next()
+    counts: List[Dict[int, int]] = []
+    for q in range(dfa.num_states):
+        targets, mult = np.unique(table[q], return_counts=True)
+        counts.append({int(t): int(c) for t, c in zip(targets, mult) if t >= 0})
+    return counts
+
+
+def check_n_max(n_max) -> int:
+    """Validate the largest norm/length of a count: a non-negative ``int``
+    (not a ``bool``, not a float)."""
+    if isinstance(n_max, bool) or not isinstance(n_max, (int, np.integer)):
+        raise ValueError(f"n_max must be an int, got {n_max!r}")
+    if n_max < 0:
+        raise ValueError(f"n_max must be non-negative, got {n_max}")
+    return int(n_max)
+
+
+def count_by_length(dfa: SparseDFA, n_max: int) -> List[int]:
+    """The number of accepted words of each length ``0..n_max`` of the
+    language of `dfa`, by dynamic programming over the letter-transition
+    counts of the diagrams. Exact Python integers (no overflow).
+
+    A word is a sequence of convolution symbols, so for a relation automaton
+    this counts *spellings*; use `count_tuples_by_norm` to count tuples.
+    Own construction (the standard transfer-matrix count of a regular
+    language; see Gawrychowski, Krieger, Rampersad, Shallit, "Finding the
+    growth rate of a regular language in polynomial time", DLT 2008,
+    arXiv:0711.4990, for the growth classes of these sequences).
+
+    :param dfa: the automaton.
+    :param n_max: largest length, ``>= 0``.
+    :return: a list ``c`` with ``c[n]`` the number of accepted words of
+        length ``n``.
+    :raises ValueError: for negative `n_max`, or when the automaton is too
+        wide for its dense transition table.
+    """
+    n_max = check_n_max(n_max)
+    counts = _transition_counts(dfa)
+    accepting = [bool(a) for a in dfa.is_accepting]
+    # paths[q] = number of words of the current length leading start -> q
+    paths = {dfa.start_state: 1}
+    result = []
+    for n in range(n_max + 1):
+        result.append(sum(c for q, c in paths.items() if accepting[q]))
+        if n == n_max:
+            break
+        nxt: Dict[int, int] = {}
+        for q, c in paths.items():
+            for t, mult in counts[q].items():
+                nxt[t] = nxt.get(t, 0) + c * mult
+        paths = nxt
+    return result
+
+
+def _useful_states(dfa: SparseDFA, counts: List[Dict[int, int]]) -> Set[int]:
+    """States that are reachable from the start and can reach acceptance."""
+    reachable = {dfa.start_state}
+    stack = [dfa.start_state]
+    reverse: Dict[int, Set[int]] = {q: set() for q in range(dfa.num_states)}
+    while stack:
+        q = stack.pop()
+        for t in counts[q]:
+            reverse[t].add(q)
+            if t not in reachable:
+                reachable.add(t)
+                stack.append(t)
+    co = {q for q in reachable if dfa.is_accepting[q]}
+    stack = list(co)
+    while stack:
+        q = stack.pop()
+        for p in reverse[q]:
+            if p in reachable and p not in co:
+                co.add(p)
+                stack.append(p)
+    return co
+
+
+def _strongly_connected_components(nodes: Set[int],
+                                   graph: Dict[int, Set[int]]) -> List[List[int]]:
+    """Tarjan's algorithm, iterative. Components come out in reverse
+    topological order (a component before every component that reaches it)."""
+    index: Dict[int, int] = {}
+    low: Dict[int, int] = {}
+    on_stack: Set[int] = set()
+    stack: List[int] = []
+    components: List[List[int]] = []
+    counter = 0
+    for root in sorted(nodes):
+        if root in index:
+            continue
+        work = [(root, iter(sorted(graph[root])))]
+        index[root] = low[root] = counter
+        counter += 1
+        stack.append(root)
+        on_stack.add(root)
+        while work:
+            v, it_v = work[-1]
+            advanced = False
+            for w in it_v:
+                if w not in index:
+                    index[w] = low[w] = counter
+                    counter += 1
+                    stack.append(w)
+                    on_stack.add(w)
+                    work.append((w, iter(sorted(graph[w]))))
+                    advanced = True
+                    break
+                if w in on_stack:
+                    low[v] = min(low[v], index[w])
+            if advanced:
+                continue
+            work.pop()
+            if work:
+                parent = work[-1][0]
+                low[parent] = min(low[parent], low[v])
+            if low[v] == index[v]:
+                comp = []
+                while True:
+                    w = stack.pop()
+                    on_stack.discard(w)
+                    comp.append(w)
+                    if w == v:
+                        break
+                components.append(comp)
+    return components
+
+
+def growth_class(dfa: SparseDFA):
+    """The growth class of the number of accepted words of length n.
+
+    Returns ``'finite'`` (finitely many words), ``('polynomial', d)`` (the
+    count is O(n^d), ``d >= 0``, and the cumulative count up to n is
+    Theta(n^(d+1)); the count itself can vanish for infinitely many n when the
+    cycles have period > 1, e.g. ``(aa)*``) or ``'exponential'``. After trimming to
+    useful states (reachable and co-reachable), the language has polynomial
+    growth iff every strongly connected component that contains a cycle is a
+    single simple cycle (every state has exactly one letter leading inside
+    the component); the degree is the maximal number of such cyclic
+    components on a path from the start to an accepting state, minus one.
+    Gawrychowski, Krieger, Rampersad, Shallit, "Finding the growth rate of a
+    regular language in polynomial time", DLT 2008, arXiv:0711.4990
+    (Theorem 5 for the degree, Lemma 8 for the three classes via the
+    Perron-Frobenius eigenvalue); Blumensath, "Simple Classes of Automatic
+    Structures", LMCS 22(1), 2026, arXiv:2505.22821, Def. 3.1 (polynomial
+    growth, counted by word length) and Theorem 3.2.
+
+    :param dfa: the automaton (for a relation use `AutomaticPresentation.growth`,
+        which first restricts to canonical convolutions).
+    :return: ``'finite'``, ``('polynomial', degree)`` or ``'exponential'``.
+    """
+    counts = _transition_counts(dfa)
+    useful = _useful_states(dfa, counts)
+    if not useful:
+        return 'finite'
+    graph = {q: {t for t in counts[q] if t in useful} for q in useful}
+    components = _strongly_connected_components(useful, graph)
+    comp_of = {q: i for i, comp in enumerate(components) for q in comp}
+    cyclic = []
+    for i, comp in enumerate(components):
+        is_cyclic = len(comp) > 1 or comp[0] in graph[comp[0]]
+        cyclic.append(is_cyclic)
+        if is_cyclic:
+            for q in comp:
+                inside = sum(mult for t, mult in counts[q].items()
+                             if t in useful and comp_of[t] == i)
+                if inside != 1:
+                    return 'exponential'
+    # longest path in the condensation, counting cyclic components; Tarjan
+    # emits successors first, so one pass in emission order suffices
+    best = [0] * len(components)
+    for i, comp in enumerate(components):
+        tail = max((best[comp_of[t]] for q in comp for t in graph[q]
+                    if comp_of[t] != i), default=0)
+        best[i] = tail + (1 if cyclic[i] else 0)
+    depth = best[comp_of[dfa.start_state]]
+    return 'finite' if depth == 0 else ('polynomial', depth - 1)
+
+
+def count_tuples_by_norm(dfa: SparseDFA, n_max: int,
+                         padding_symbol: int = -1) -> List[int]:
+    """The number of tuples of a padded relation automaton whose longest
+    component has length ``n``, for ``n = 0..n_max``.
+
+    A tuple has exactly one canonical convolution (no column that is padding
+    on every tape), of length equal to its longest component, so the count is
+    that of the accepted canonical words (`canonical`) of each length. This
+    assumes the automaton accepts only well-formed convolutions of domain
+    tuples (padding only as a suffix of each tape). The automata returned by
+    `AutomaticPresentation.evaluate` do not guarantee that (a disjunction
+    expands its operands without a domain restriction), so
+    `AutomaticPresentation.count` intersects with the padded domain product
+    first.
+    The norm is the one of Blumensath, arXiv:2505.22821, Def. 3.1.
+    """
+    return count_by_length(canonical(dfa, padding_symbol), n_max)
+
+
 def permute_tapes(dfa: SparseDFA, perm: List[int]) -> SparseDFA:
     """Reorder the tapes of a multi-tape automaton: tape t of the result is
     tape perm[t] of the input — a permutation of the variable blocks."""

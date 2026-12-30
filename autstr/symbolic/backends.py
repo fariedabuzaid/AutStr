@@ -16,7 +16,8 @@ from autstr.utils.tree_automata_tools import (
     tree_automaton,
 )
 from autstr.utils.automata_tools import (
-    canonical, iterate_language, word_automaton,
+    canonical, iterate_language,
+    word_automaton,
 )
 from autstr.utils.logic import get_free_elementary_vars
 from autstr.utils.misc import Convolution, decode_symbol
@@ -65,6 +66,17 @@ class Backend:
     def is_finite(self, dfa) -> bool:
         """Whether the relation holds of finitely many *tuples*."""
         raise NotImplementedError
+
+    def count(self, dfa, n_max: int) -> List[int]:
+        """Tuples of the relation by norm (see `AutomaticPresentation.count`)."""
+        raise NotImplementedError(
+            "counting is implemented on the word engine, on single structures")
+
+    def growth(self, dfa):
+        """Growth class of the relation by norm."""
+        raise NotImplementedError(
+            "growth classes are implemented on the word engine, on single "
+            "structures")
 
     def reserved_variable_names(self) -> set:
         """Variable names this backend cannot represent."""
@@ -168,6 +180,12 @@ class StructureBackend(Backend):
         # The tuple set is finite iff the canonical convolutions are; the
         # automaton's own language never is, thanks to the all-padding loops.
         return canonical(dfa, self.presentation.padding_symbol).is_finite()
+
+    def count(self, dfa, n_max):
+        return self.presentation.count_relation(dfa, n_max)
+
+    def growth(self, dfa):
+        return self.presentation.growth_relation(dfa)
 
     def describe(self):
         return f"structure with relations {sorted(self.relation_symbols())}"
