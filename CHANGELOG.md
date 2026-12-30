@@ -47,8 +47,18 @@ bijective, and that declared inverses are converses. Built-in groups need no
 automata: `free_group(n)`, `free_abelian_group(n)` and `lamplighter_group()`
 (ℤ₂≀ℤ; the language is new to this library). Tests check the multipliers
 against free reduction, vector addition and the wreath-product law, and that
-broken automata fail the axiom checks. Heisenberg and BS(1,n) are not included
+broken automata fail the axiom checks. BS(1,n) is not included
 (no verified automata). Word engine only.
+
+**Heisenberg group.** `heisenberg_group()` in `autstr.cayley_automatic`: H₃(ℤ)
+(KKM 2014, Ex. 6.6) with elements `(a,b,c)` in two's-complement binary, one
+tape per coordinate, generators `x,y,z` and inverses `X,Y,Z`, codec
+`(a,b,c) ↔ word`. The multipliers are carry automata (31 states for `x,z`,
+53 for `y`) derived from the matrix law `(a,b,c)(a',b',c') = (a+a', b+b',
+c+c'+ab')` — right multiplication by `y` also adds `a` to `c`, which the
+relation printed for C (this code's `y`) in Ex. 6.6 (`(a,b,c) → (a,b,1+c)` in the
+paper's coordinates, whose corner is `b`) omits — and tested exhaustively against 3×3
+matrix multiplication. Word engine only.
 
 **Worklist minimization.** `SparseDFA.minimize` now refines the partition
 with Hopcroft's worklist rule (1971; cf. Valmari 2012) instead of Moore

@@ -18,6 +18,12 @@ the same matching rules as for SLOW apply.
 import pytest
 
 SLOW = {
+    "tests/test_cayley_automatic.py::TestHeisenberg::test_axioms",
+    "tests/test_cayley_automatic.py::TestHeisenberg::test_wrong_corner_update_fails_the_axioms",
+    "tests/test_cayley_automatic.py::TestHeisenberg::test_dropping_the_corner_update_for_both_is_not_an_axiom_error",
+    "tests/test_cayley_automatic.py::TestHeisenberg::test_fo_facts",
+    "tests/test_cayley_automatic.py::TestHeisenberg::test_multiply_against_matrices",
+    "tests/test_cayley_automatic.py::TestHeisenberg::test_multipliers_exact_on_small_elements",
     "tests/test_cocycle_groups.py::TestClaimAndVerifyChainRing::test_check_implicit_ring",
     "tests/test_cocycle_groups.py::TestClaimAndVerifyChainRing::test_z9",
     "tests/test_cocycle_groups.py::TestWidthTwo::test_scattered_ring",
@@ -40,7 +46,12 @@ SLOW = {
     "tests/test_boolean_algebras.py::test_equivalence_classes_are_the_tail_vectors",
 }
 
-MEMORY_HEAVY: set = set()
+MEMORY_HEAVY = {
+    # about 2.5-2.7 GB each, measured on their own (the engine keeps it until exit)
+    "tests/test_cayley_automatic.py::TestHeisenberg::test_axioms",
+    "tests/test_cayley_automatic.py::TestHeisenberg::test_wrong_corner_update_fails_the_axioms",
+    "tests/test_cayley_automatic.py::TestHeisenberg::test_dropping_the_corner_update_for_both_is_not_an_axiom_error",
+}
 
 
 def pytest_configure(config):
