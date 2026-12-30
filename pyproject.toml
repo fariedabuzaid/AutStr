@@ -72,6 +72,9 @@ dev = [
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+# Tests in one xdist_group run on the same worker, one after the other
+# (tests/conftest.py, MEMORY_HEAVY). Without -n the option has no effect.
+addopts = "--dist loadgroup"
 
 [tool.setuptools.packages.find]
 include = ["autstr*"]

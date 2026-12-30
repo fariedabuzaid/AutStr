@@ -181,7 +181,7 @@ jobs:
                a short code example if one fits, and how to install
                (`pip install -U autstr`). No superlatives, no claims the changelog does
                not support.
-            5. Run `python -m pytest -q -n auto` with mcp__sbx__run; it must pass. Do not change code
+            5. Run `pytest -q -n auto` with mcp__sbx__run; it must pass. Do not change code
                in autstr/ except to fix a broken example's documentation; report real
                bugs as open questions instead.
             6. Do not commit, push or open anything. Write the PR description to
@@ -192,9 +192,10 @@ jobs:
 
             Tools: Read, Glob, Grep; Edit and Write inside the repository only. There is
             no Bash tool. To run anything, use the tool mcp__sbx__run with one shell
-            command, e.g. `python -m pytest -q` or `git log --oneline -5`; pipes and `&&`
+            command, e.g. `pytest -q` or `git log --oneline -5`; pipes and `&&`
             work inside the command. It runs in a sandbox without network, with the
-            project's venv. WebFetch is available for checking links and sources.
+            project's venv. WebFetch is a separate tool outside the sandbox and has
+            internet access: use it to check links and sources.
             You cannot edit pyproject.toml, uv.lock, autstr/_version.py, CITATION.cff or
             .github/; a later step sets the version there.
 

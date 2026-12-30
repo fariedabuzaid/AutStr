@@ -18,6 +18,8 @@ import math
 from collections.abc import Mapping
 from typing import Any, Iterable, List, Sequence, Tuple, Union
 
+from autstr.utils.automata_tools import check_n_max
+
 
 class Node:
     """Common base: immutable, structurally compared, bound to a context."""
@@ -346,6 +348,15 @@ class Formula(Node):
 
     def is_finite(self) -> bool:
         return self.evaluate().is_finite()
+
+    def count(self, n_max: int) -> list:
+        """Satisfying tuples by norm, ``n = 0..n_max`` (see `Relation.count`)."""
+        n_max = check_n_max(n_max)  # before the (expensive) evaluation
+        return self.evaluate().count(n_max)
+
+    def growth(self):
+        """Growth class of the relation (see `Relation.growth`)."""
+        return self.evaluate().growth()
 
     def contains(self, *args, **assignment) -> bool:
         return self.evaluate().contains(*args, **assignment)
